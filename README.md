@@ -56,7 +56,7 @@ Muốn thử không cần âm thanh: `python -m vat --offline` (gõ chữ như �
 - **AI luôn tự nhận là AI** — không có chế độ giả làm người.
 - **Mic có thể mất khi app tắt đột ngột:** bật `watchdog = true` (mặc định) để tiến trình phụ giữ mic → cable. Nếu tắt watchdog mà app crash, đổi mic game về thiết bị thật.
 - **Không tự phát hiện round:** bấm "Round mới" trên dashboard để reset ngân sách nói; quên thì ngân sách tự nới theo thời gian.
-- **Chi phí API:** hiển thị ước tính trên dashboard, đặt hạn mức trong config để tự dừng.
+- **Chi phí API:** dashboard hiện chi phí ước tính. Nhập **giá vào/ra** và **hạn mức USD** ngay trên dashboard (mục Gate); chạm hạn mức thì May ngừng trả lời (mic vẫn đi qua bình thường), nâng hạn mức là nói tiếp, không cần khởi động lại. Để 0 = không giới hạn.
 
 ## Cấu trúc
 

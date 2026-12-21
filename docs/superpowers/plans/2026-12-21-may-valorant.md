@@ -10,7 +10,9 @@
 
 **Spec:** `docs/2026-12-21-design.md`
 
-**Trạng thái (2026-12-21):** đã triển khai xong Task 1–18 + Task 19 (PC Agent), đã commit, `python -m pytest -q` → 259 passed. Các ô `[ ]` bên dưới giữ nguyên như kế hoạch gốc; những chỗ lệch so với kế hoạch: dashboard dùng Starlette (không phải FastAPI), `vat.setup_check` là module trong package (scripts/setup_check.py chỉ là wrapper), thêm `python -m vat --offline`. Phần âm thanh thật (Task 10–14, 17) chỉ kiểm chứng được trên Windows qua `python -m vat --check`.
+**Trạng thái (2026-12-21):** đã triển khai xong Task 1–18 + Task 19 (PC Agent), đã commit, `python -m pytest -q` → 291 passed. Các ô `[ ]` bên dưới giữ nguyên như kế hoạch gốc; những chỗ lệch so với kế hoạch: dashboard dùng Starlette (không phải FastAPI), `vat.setup_check` là module trong package (scripts/setup_check.py chỉ là wrapper), thêm `python -m vat --offline`. Phần âm thanh thật (Task 10–14, 17) chỉ kiểm chứng được trên Windows qua `python -m vat --check`.
+
+**Sửa sau khi rà soát (cùng ngày, chưa test trên Windows thật):** loopback callback xử lý sai stereo interleaved (STT bị rối), WAV trong `--check` ghi stereo thành mono, watchdog nhận tên cable rỗng nên đẩy mic ra loa mặc định, dashboard đổi Base URL/API key/model không tới provider đang chạy, chế độ offline không dùng chung state dashboard (mute/ép nói vô hiệu), và `budget_usd` chưa bao giờ được thực thi. Tất cả đã có test và commit.
 
 ## Global Constraints
 
