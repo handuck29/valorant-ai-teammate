@@ -21,6 +21,24 @@ def to_pcm16(samples: np.ndarray) -> bytes:
     return scaled.tobytes()
 
 
+def voice_over_may(
+    *, mic_energy: float, loop_energy: float, echo_active: bool, floor: float
+) -> bool:
+    """Is a human talking over May right now?
+
+    - Mic: while May is speaking the mic also carries her own echo, so ignore it
+      then (the echo guard protects the transcript; barge-in uses the cable and
+      a higher bar on the mic once TTS has started).
+    - Loopback (teammates through the game): never carries May's voice, so it is
+      always a valid barge-in source.
+    """
+    if loop_energy > max(floor * 6.0, 0.02):
+        return True
+    if not echo_active and mic_energy > max(floor * 3.0, 0.015):
+        return True
+    return False
+
+
 class BargeIn:
     """Track how long the user has been talking over May; fire once past the threshold."""
 

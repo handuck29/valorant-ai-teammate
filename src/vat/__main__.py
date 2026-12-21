@@ -54,7 +54,7 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
     from vat.audio.echo_guard import EchoGuard
     from vat.audio.mixer import CableOutput, Mixer
     from vat.audio.player import VoicePlayer, resample_to
-    from vat.audio.runtime import BargeIn, TTSWorker, to_pcm16
+    from vat.audio.runtime import BargeIn, TTSWorker, to_pcm16, voice_over_may
     from vat.audio.vad import Segmenter, bandpass, frame_energy
 
     providers = build_provider(cfg)
@@ -190,16 +190,23 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
             loop_pcm = loopback.read(stt_block)
             now = time.monotonic()
 
-            # Barge-in: someone talks over May for >= 0.3 s → stop her immediately.
+            # Barge-in: a human (mic or teammate through the game) talks over
+            # May for >= 0.3 s → stop her immediately.
             ai_speaking = player.active
-            voice = ai_speaking and frame_energy(mic_pcm) > cfg.gate.energy_floor * 3
+            voice = ai_speaking and voice_over_may(
+                mic_energy=frame_energy(mic_pcm),
+                loop_energy=frame_energy(loop_pcm),
+                echo_active=echo.is_echo(now),
+                floor=cfg.gate.energy_floor,
+            )
             if barge.push(speaking=ai_speaking, voice=voice, dt=block_s):
                 worker.cancel()
 
+            # Teammates come through loopback, which never carries May's own voice.
             for utterance in seg_loop.push(loop_pcm):
-                if not echo.is_echo(now):
-                    send_to_stt(utterance, "loopback")
+                send_to_stt(utterance, "loopback")
 
+            # The mic does carry May's echo, so skip it while the echo window is open.
             for utterance in seg_mic.push(mic_pcm):
                 if not echo.is_echo(time.monotonic()):
                     send_to_stt(utterance, "mic")

@@ -76,6 +76,38 @@ pytest -q
 
 Các test chạy được trên mọi hệ điều hành (dùng provider/âm thanh giả). Phần thiết bị âm thanh thật do `python -m vat --check` kiểm tra trên Windows.
 
+## Chạy file điều khiển để trợ lý kết nối, test và sửa ngay trên PC
+
+Ngoài app May, dự án có **PC Agent** — một cổng nhỏ để trợ lý (AI) kết nối vào máy
+Windows của bạn, đọc/sửa file dự án, chạy `pytest`, bật tắt app và xem log. Nhờ vậy
+lỗi phát sinh trên máy thật (âm thanh, thiết bị, dashboard) có thể được sửa tại chỗ.
+
+**File chạy:** `scripts\start_pc_agent.bat` (mở cổng điều khiển)
+và `scripts\run.bat` (chạy app May).
+
+```powershell
+# Cài một lần (trong thư mục dự án)
+py -3.12 -m venv .venv
+.\.venv\Scripts\pip install -e ".[windows,dev,agent]"
+```
+
+1. Nháy đúp `scripts\start_pc_agent.bat`. Cửa sổ hiện địa chỉ, token và ghi token
+   vào `agent_token.txt` (đã nằm trong `.gitignore`, không commit).
+2. Gửi cho trợ lý một trong hai thứ:
+   - **Trong LAN** (cùng Wi-Fi): chạy `scripts\start_pc_agent.bat --host 0.0.0.0`, gửi
+     `http://<IP-máy>:8790` kèm token. Mở firewall cho cổng 8790 nếu Windows hỏi.
+   - **Qua Internet**: mở đường hầm riêng (Cloudflare Tunnel / Tailscale) tới cổng
+     8790 rồi gửi URL HTTPS + token. Không nên port-forward thẳng ra Internet.
+3. Trợ lý dùng `scripts/pc_ctl.py` (hoặc gọi HTTP trực tiếp với header
+   `x-agent-token`) để: `ls`, `read`, `write`, `patch`, `delete`, `run pytest`,
+   `start`, `stop`, `logs`.
+
+**Quyền hạn và an toàn:** agent chỉ thao tác trong thư mục dự án, chặn ghi vào
+`.git`/`.venv`, chỉ cho chạy `python`, `pytest`, `pip` (không shell, không `rm`,
+không `curl`), mặc định chỉ nghe `127.0.0.1` và mọi request (trừ `/health`) cần token.
+Tắt agent bằng Ctrl+C hoặc `pc_ctl.py shutdown`; token nằm ở `agent_token.txt`.
+Không chạy agent khi đang ở trong trận Valorant nếu không cần — tắt cửa sổ sau khi sửa xong.
+
 ## Đóng gói .exe
 
 ```powershell
