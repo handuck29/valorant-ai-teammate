@@ -317,6 +317,8 @@ def run_offline(cfg: AppConfig, stop: threading.Event) -> None:  # pragma: no co
         result = orchestrator.handle(Transcript(text=text, source="typed"))
         if result.say:
             print(f"May: {result.say}")
+        elif result.reason and result.decision in ("error", "suppressed"):
+            print(f"[bỏ qua: {result.decision} — {result.reason}]")
         else:
             print(f"[bỏ qua: {result.decision}]")
 
