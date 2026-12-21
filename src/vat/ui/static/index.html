@@ -127,6 +127,18 @@
     <input id="cooldown" type="number" step="0.1" min="0">
     <label for="budget">Số lượt nói tối đa / 10 phút</label>
     <input id="budget" type="number" min="1">
+    <label for="budgetUsd">Hạn mức chi phí API (USD, 0 = không giới hạn)</label>
+    <input id="budgetUsd" type="number" step="0.01" min="0">
+    <div class="row">
+      <div>
+        <label for="priceIn">Giá vào (USD / 1M token)</label>
+        <input id="priceIn" type="number" step="0.01" min="0">
+      </div>
+      <div>
+        <label for="priceOut">Giá ra (USD / 1M token)</label>
+        <input id="priceOut" type="number" step="0.01" min="0">
+      </div>
+    </div>
   </section>
 
   <section>
@@ -195,6 +207,9 @@ function fill(cfg) {
   $("teammates").value = (cfg.may.teammates || []).join("\n");
   $("cooldown").value = cfg.gate.cooldown_s;
   $("budget").value = cfg.gate.max_per_10min;
+  $("budgetUsd").value = cfg.api.budget_usd || 0;
+  $("priceIn").value = cfg.api.price_in_per_1m || 0;
+  $("priceOut").value = cfg.api.price_out_per_1m || 0;
 }
 
 function fillContext(ctx) {
@@ -226,6 +241,9 @@ function collect() {
       stt_model: $("sttModel").value.trim(),
       tts_model: $("ttsModel").value.trim(),
       tts_voice: $("ttsVoice").value,
+      budget_usd: Math.max(0, parseFloat($("budgetUsd").value) || 0),
+      price_in_per_1m: Math.max(0, parseFloat($("priceIn").value) || 0),
+      price_out_per_1m: Math.max(0, parseFloat($("priceOut").value) || 0),
     },
     may: {
       name: $("mayName").value.trim() || "may",

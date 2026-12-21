@@ -155,3 +155,36 @@ def test_check_without_provider_factory(tmp_path):
     c = _client(tmp_path)
     body = c.post("/api/check", json={}).json()
     assert body["ok"] is False
+
+
+def test_budget_usd_roundtrips_via_config_api(tmp_path):
+    c = _client(tmp_path)
+    r = c.post("/api/config", json={"api": {"budget_usd": 2.5}})
+    assert r.status_code == 200
+    assert r.json()["api"]["budget_usd"] == 2.5
+    assert c.get("/api/config").json()["api"]["budget_usd"] == 2.5
+
+
+def test_dashboard_exposes_budget_usd_field(tmp_path):
+    """The budget error says 'tăng budget_usd' — the page must have that input wired."""
+    html = _client(tmp_path).get("/").text
+    assert 'id="budgetUsd"' in html
+    assert "budget_usd" in html
+    # fill() and collect() both reference the input.
+    assert html.count('$("budgetUsd")') >= 2
+
+
+def test_dashboard_exposes_price_fields(tmp_path):
+    """Cost only accumulates when prices are set; dashboard must offer them."""
+    html = _client(tmp_path).get("/").text
+    assert 'id="priceIn"' in html and 'id="priceOut"' in html
+    assert html.count('$("priceIn")') >= 2
+    assert html.count('$("priceOut")') >= 2
+
+
+def test_price_fields_roundtrip(tmp_path):
+    c = _client(tmp_path)
+    r = c.post("/api/config", json={"api": {"price_in_per_1m": 0.15, "price_out_per_1m": 0.6}})
+    assert r.status_code == 200
+    data = c.get("/api/config").json()["api"]
+    assert data["price_in_per_1m"] == 0.15 and data["price_out_per_1m"] == 0.6
