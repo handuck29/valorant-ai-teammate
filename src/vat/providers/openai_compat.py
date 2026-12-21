@@ -70,12 +70,23 @@ class OpenAICompatProvider:
         client: httpx.Client | None = None,
     ) -> None:
         self.base_url = normalize_base_url(base_url)
-        self.api_key = api_key
+        self.api_key = (api_key or "").strip()
         self.chat_model = chat_model
         self.stt_model = stt_model
         self.tts_model = tts_model
         self._client = client or httpx.Client(timeout=timeout_s)
         self.last_usage: dict = {}
+
+    @property
+    def has_key(self) -> bool:
+        return bool(self.api_key)
+
+    def _require_key(self) -> None:
+        if not self.has_key:
+            raise ProviderError(
+                "Chưa có API key. Nhập Base URL + API key trong dashboard "
+                "(hoặc đặt biến môi trường VAT_API_KEY) rồi bấm Lưu."
+            )
 
     def _headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self.api_key}"}
@@ -98,6 +109,10 @@ class OpenAICompatProvider:
     def check(self) -> ProviderStatus:
         models: list[str] = []
         chat = False
+        if not self.has_key:
+            return ProviderStatus(
+                chat=False, stt=False, tts=False, models=[], detail="chưa có API key"
+            )
         try:
             resp = self._client.get(self._url("/models"), headers=self._headers())
             resp.raise_for_status()
@@ -123,6 +138,7 @@ class OpenAICompatProvider:
         return resp.status_code not in (404, 405, 501)
 
     def chat(self, messages: list[dict]) -> str:
+        self._require_key()
         try:
             resp = self._client.post(
                 self._url("/chat/completions"),
@@ -144,6 +160,7 @@ class OpenAICompatProvider:
     def transcribe(
         self, pcm: bytes, *, language: str = "vi", prompt: str = ""
     ) -> Transcript:
+        self._require_key()
         wav = pcm_to_wav(pcm)
         try:
             resp = self._client.post(
@@ -170,6 +187,7 @@ class OpenAICompatProvider:
     def speak(self, text: str, *, voice: str) -> Iterator[bytes]:
         if not text.strip():
             return
+        self._require_key()
         try:
             with self._client.stream(
                 "POST",
