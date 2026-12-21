@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>May — Valorant</title>
+<style>
+  :root {
+    --bg: #0f1115; --card: #171a21; --line: #262b36; --text: #e8ecf3;
+    --muted: #8b95a7; --accent: #ff5c7a; --ok: #3ddc97; --warn: #ffb454;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { padding: 16px 20px; border-bottom: 1px solid var(--line);
+           display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 20px; }
+  header .sub { color: var(--muted); font-size: 13px; }
+  main { max-width: 1120px; margin: 0 auto; padding: 16px;
+         display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
+  section { background: var(--card); border: 1px solid var(--line);
+            border-radius: 12px; padding: 14px; }
+  section h2 { margin: 0 0 10px; font-size: 15px; letter-spacing: .2px; }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 3px; }
+  input, select, textarea { width: 100%; background: #0d1016; color: var(--text);
+         border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
+         font: inherit; }
+  textarea { resize: vertical; min-height: 60px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .row > * { flex: 1 1 120px; }
+  button { cursor: pointer; border: 1px solid var(--line); border-radius: 8px;
+           padding: 9px 12px; background: #1d2230; color: var(--text);
+           font: inherit; }
+  button.primary { background: var(--accent); border-color: var(--accent);
+                   color: #1a0b10; font-weight: 600; }
+  button.ok { border-color: var(--ok); color: var(--ok); }
+  button.warn { border-color: var(--warn); color: var(--warn); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .pill { font-size: 12px; padding: 2px 8px; border-radius: 999px;
+          border: 1px solid var(--line); color: var(--muted); }
+  .pill.on { color: var(--ok); border-color: var(--ok); }
+  .pill.off { color: var(--warn); border-color: var(--warn); }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 6px; }
+  #toast { position: fixed; right: 16px; bottom: 16px; background: #222838;
+           border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px;
+           display: none; max-width: 340px; }
+  #transcript { list-style: none; margin: 0; padding: 0; max-height: 340px;
+                overflow: auto; }
+  #transcript li { padding: 6px 0; border-bottom: 1px dashed var(--line);
+                   font-size: 14px; }
+  #transcript .who { color: var(--muted); font-size: 12px; }
+  #transcript .drop { opacity: .55; }
+  #transcript .may { color: var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <h1>May — Valorant</h1>
+  <span class="sub" id="engineBadge">đang tải…</span>
+  <span class="pill off" id="muteBadge">May: đang nói được</span>
+  <span class="pill" id="bypassBadge">Bypass: tắt</span>
+</header>
+
+<main>
+  <section>
+    <h2>API (OpenAI-compatible)</h2>
+    <label for="baseUrl">Base URL</label>
+    <input id="baseUrl" placeholder="https://api.openai.com/v1">
+    <label for="apiKey">API key (để trống nếu muốn giữ key cũ)</label>
+    <input id="apiKey" type="password" placeholder="sk-…">
+    <div class="row" style="margin-top:10px">
+      <button id="btnCheck" class="ok">Kiểm tra kết nối</button>
+      <span class="hint" id="checkResult"></span>
+    </div>
+    <label for="chatModel">Model chat</label>
+    <input id="chatModel">
+    <label for="sttModel">Model STT (nghe)</label>
+    <input id="sttModel">
+    <label for="ttsModel">Model TTS (nói)</label>
+    <input id="ttsModel">
+    <label for="ttsVoice">Giọng nói</label>
+    <select id="ttsVoice">
+      <option value="vi-VN-HoaiMyNeural">vi-VN-HoaiMyNeural — nữ</option>
+      <option value="vi-VN-NamMinhNeural">vi-VN-NamMinhNeural — nam</option>
+      <option value="alloy">alloy — nữ (API)</option>
+      <option value="nova">nova — nữ (API)</option>
+      <option value="onyx">onyx — nam (API)</option>
+      <option value="echo">echo — nam (API)</option>
+    </select>
+  </section>
+
+  <section>
+    <h2>May &amp; tên gọi</h2>
+    <label for="mayName">Tên AI</label>
+    <input id="mayName">
+    <label for="mayVariants">Biến thể STT dễ nghe nhầm (mỗi dòng một cụm, hoặc cách nhau bằng dấu phẩy)</label>
+    <textarea id="mayVariants"></textarea>
+    <label for="agent">Nhân vật hiện tại (agent)</label>
+    <input id="agent" placeholder="Jett, Reyna, Sage, Omen…">
+    <label for="nickname">Nickname của bạn</label>
+    <input id="nickname" placeholder="Riot ID / nickname">
+    <label for="teammates">Tên đồng đội (mỗi dòng một tên)</label>
+    <textarea id="teammates" placeholder="Bin&#10;Khoa"></textarea>
+  </section>
+
+  <section>
+    <h2>Trận</h2>
+    <div class="row">
+      <div><label for="mapName">Map</label><input id="mapName" placeholder="Ascent"></div>
+      <div><label for="side">Phe</label>
+        <select id="side">
+          <option value="">—</option><option value="tấn công">tấn công</option>
+          <option value="phòng thủ">phòng thủ</option>
+        </select></div>
+    </div>
+    <div class="row">
+      <div><label for="score">Tỉ số</label><input id="score" placeholder="3-2"></div>
+      <div><label for="roundNo">Round</label><input id="roundNo" type="number" min="0" value="0"></div>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button id="btnMatch" class="primary">Bắt đầu trận</button>
+      <button id="btnRound">Round mới</button>
+    </div>
+    <div class="hint">Bấm “Bắt đầu trận” để May chào và tự giới thiệu là AI. “Round mới” reset ngân sách nói.</div>
+    <label for="cooldown">Cooldown (giây)</label>
+    <input id="cooldown" type="number" step="0.1" min="0">
+    <label for="budget">Số lượt nói tối đa / 10 phút</label>
+    <input id="budget" type="number" min="1">
+  </section>
+
+  <section>
+    <h2>Điều khiển</h2>
+    <div class="row">
+      <button id="btnMute" class="warn">Tắt tiếng May</button>
+      <button id="btnBypass">Bypass mic</button>
+      <button id="btnSave" class="primary">Lưu cấu hình</button>
+    </div>
+    <label for="forcedTopic">Ép May nói (chủ đề)</label>
+    <div class="row">
+      <input id="forcedTopic" placeholder="Chào đội một câu">
+      <button id="btnSay">Nói</button>
+    </div>
+    <div class="hint" id="costLine">Chi phí: —</div>
+    <div class="hint">Nếu May không nói nữa, kiểm tra Mute và Bypass ở trên.</div>
+  </section>
+
+  <section style="grid-column: 1 / -1">
+    <h2>Transcript</h2>
+    <ul id="transcript"></ul>
+  </section>
+</main>
+
+<div id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let state = { muted: false, bypass: false };
+
+function toast(msg, ms = 3200) {
+  const el = $("toast");
+  el.textContent = msg;
+  el.style.display = "block";
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => (el.style.display = "none"), ms);
+}
+
+async function api(path, opts = {}) {
+  const headers = Object.assign({ "Content-Type": "application/json" }, opts.headers || {});
+  const token = localStorage.getItem("vat_token");
+  if (token) headers["X-VAT-Token"] = token;
+  const res = await fetch(path, Object.assign({}, opts, { headers }));
+  if (res.status === 401) {
+    const t = prompt("Dashboard đang mở LAN. Nhập token trong cửa sổ console:");
+    if (t) { localStorage.setItem("vat_token", t); return api(path, opts); }
+    throw new Error("Cần token truy cập");
+  }
+  return res.json();
+}
+
+function fill(cfg) {
+  $("baseUrl").value = cfg.api.base_url;
+  $("apiKey").value = "";
+  $("apiKey").placeholder = cfg.api.api_key_set ? "đã lưu key — để trống nếu giữ nguyên" : "sk-…";
+  $("chatModel").value = cfg.api.chat_model;
+  $("sttModel").value = cfg.api.stt_model;
+  $("ttsModel").value = cfg.api.tts_model;
+  if ([...$("ttsVoice").options].some((o) => o.value === cfg.api.tts_voice)) {
+    $("ttsVoice").value = cfg.api.tts_voice;
+  }
+  $("mayName").value = cfg.may.name;
+  $("mayVariants").value = cfg.may.variants.join(", ");
+  $("agent").value = cfg.may.agent || "";
+  $("nickname").value = cfg.may.nickname || "";
+  $("teammates").value = (cfg.may.teammates || []).join("\n");
+  $("cooldown").value = cfg.gate.cooldown_s;
+  $("budget").value = cfg.gate.max_per_10min;
+}
+
+function collect() {
+  return {
+    api: {
+      base_url: $("baseUrl").value.trim(),
+      api_key: $("apiKey").value.trim(),
+      chat_model: $("chatModel").value.trim(),
+      stt_model: $("sttModel").value.trim(),
+      tts_model: $("ttsModel").value.trim(),
+      tts_voice: $("ttsVoice").value,
+    },
+    may: {
+      name: $("mayName").value.trim() || "may",
+      variants: $("mayVariants").value.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean),
+      agent: $("agent").value.trim(),
+      nickname: $("nickname").value.trim(),
+      teammates: $("teammates").value.split(/\n+/).map((s) => s.trim()).filter(Boolean),
+    },
+    gate: {
+      cooldown_s: parseFloat($("cooldown").value) || 2.5,
+      max_per_10min: parseInt($("budget").value, 10) || 12,
+    },
+  };
+}
+
+async function load() {
+  fill(await api("/api/config"));
+  const s = await api("/api/status");
+  state = s;
+  $("engineBadge").textContent = s.engine || "chưa rõ engine";
+  $("muteBadge").textContent = s.muted ? "May: đang tắt tiếng" : "May: đang nói được";
+  $("muteBadge").className = "pill " + (s.muted ? "off" : "on");
+  $("bypassBadge").textContent = "Bypass: " + (s.bypass ? "BẬT" : "tắt");
+  $("bypassBadge").className = "pill " + (s.bypass ? "off" : "on");
+  $("btnMute").textContent = s.muted ? "Bật tiếng May" : "Tắt tiếng May";
+  $("btnBypass").textContent = s.bypass ? "Tắt bypass" : "Bypass mic";
+  $("costLine").textContent = "Chi phí ước tính: $" + (s.cost_usd || 0).toFixed(4) +
+    (s.budget_usd ? " / hạn mức $" + s.budget_usd.toFixed(2) : "");
+}
+
+async function poll() {
+  try {
+    const rows = await api("/api/transcript");
+    const ul = $("transcript");
+    ul.innerHTML = "";
+    for (const r of rows.slice(-60)) {
+      const li = document.createElement("li");
+      li.className = r.kind === "may" ? "may" : (r.kind === "heard" || r.kind === "drop" ? "" : "");
+      if (r.kind === "drop") li.classList.add("drop");
+      const who = document.createElement("span");
+      who.className = "who";
+      who.textContent = (r.kind === "may" ? "May" : r.kind === "heard" ? (r.source === "mic" ? "Bạn" : "Đồng đội") : r.kind) +
+        (r.note ? " · " + r.note : "") + " · " + (r.ts || "");
+      li.appendChild(who);
+      li.appendChild(document.createElement("br"));
+      li.appendChild(document.createTextNode(r.text || ""));
+      ul.appendChild(li);
+    }
+    ul.scrollTop = ul.scrollHeight;
+  } catch (e) { /* keep polling */ }
+}
+
+$("btnSave").onclick = async () => {
+  try {
+    const cfg = await api("/api/config", { method: "POST", body: JSON.stringify(collect()) });
+    fill(cfg);
+    toast("Đã lưu cấu hình");
+    load();
+  } catch (e) { toast("Lỗi lưu: " + e.message); }
+};
+
+$("btnCheck").onclick = async () => {
+  $("checkResult").textContent = "đang kiểm tra…";
+  try {
+    await api("/api/config", { method: "POST", body: JSON.stringify(collect()) });
+    const r = await api("/api/check", { method: "POST", body: "{}" });
+    $("checkResult").textContent = r.ok ? ("OK — " + r.detail) : ("Lỗi: " + r.detail);
+    load();
+  } catch (e) { $("checkResult").textContent = "Lỗi: " + e.message; }
+};
+
+$("btnMute").onclick = async () => {
+  const r = await api("/api/mute", { method: "POST", body: JSON.stringify({ muted: !state.muted }) });
+  state.muted = r.muted; load();
+};
+
+$("btnBypass").onclick = async () => {
+  const r = await api("/api/bypass", { method: "POST", body: JSON.stringify({ bypass: !state.bypass }) });
+  state.bypass = r.bypass; load();
+};
+
+$("btnMatch").onclick = async () => {
+  await api("/api/config", { method: "POST", body: JSON.stringify(collect()) });
+  await api("/api/match", { method: "POST", body: "{}" });
+  toast("Đã bắt đầu trận — May sẽ chào");
+};
+
+$("btnRound").onclick = async () => {
+  await api("/api/round", { method: "POST", body: "{}" });
+  toast("Round mới");
+};
+
+$("btnSay").onclick = async () => {
+  const topic = $("forcedTopic").value.trim();
+  if (!topic) { toast("Nhập chủ đề trước"); return; }
+  const r = await api("/api/say", { method: "POST", body: JSON.stringify({ topic }) });
+  if (r.queued) { $("forcedTopic").value = ""; toast("Đã xếp hàng cho May nói"); }
+};
+
+load();
+setInterval(poll, 1000);
+setInterval(load, 5000);
+poll();
+</script>
+</body>
+</html>

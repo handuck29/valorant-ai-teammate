@@ -1,0 +1,44 @@
+# May — cấu hình mẫu. Chép thành config.toml rồi sửa nếu muốn.
+# Phần lớn có thể sửa trực tiếp trên dashboard http://127.0.0.1:8787
+
+[api]
+base_url = "https://api.openai.com/v1"
+api_key = ""                      # hoặc đặt biến môi trường VAT_API_KEY
+chat_model = "gpt-4.1-mini"
+stt_model = "whisper-1"
+tts_model = "gpt-4o-mini-tts"
+tts_voice = "vi-VN-HoaiMyNeural"  # giọng nữ; nam: vi-VN-NamMinhNeural
+timeout_s = 20.0
+price_in_per_1m = 0.0             # giá để tính chi phí ước tính (USD / 1M token)
+price_out_per_1m = 0.0
+budget_usd = 0.0                  # 0 = không giới hạn
+
+[may]
+name = "may"
+variants = ["mây", "em may", "bé may", "chị may", "con may", "may ơi", "ê may"]
+agent = ""                        # nhân vật hiện tại, vd "Jett"
+nickname = ""                     # nickname / Riot ID của bạn
+teammates = []                    # tên đồng đội May có thể gọi
+
+[audio]
+loopback_device = ""              # rỗng = thiết bị phát mặc định
+mic_device = ""                   # rỗng = mic mặc định
+cable_device = ""                 # rỗng = tự tìm CABLE Input
+sample_rate = 48000
+
+[gate]
+cooldown_s = 2.5
+max_per_10min = 12
+min_speech_s = 0.4
+end_silence_s = 0.5
+max_utterance_s = 12.0
+vad_aggressiveness = 2
+energy_floor = 0.005
+
+[ui]
+host = "127.0.0.1"
+port = 8787
+allow_lan = false
+token = ""
+
+watchdog = true

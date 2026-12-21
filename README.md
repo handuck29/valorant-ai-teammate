@@ -1,0 +1,85 @@
+# May — đồng đội AI nói chuyện trong Valorant
+
+App Windows nhỏ chạy cạnh Valorant: nghe voice chat của đội, lắng nghe khi được gọi **May**
+(hoặc tên nhân vật, nickname của bạn), trả lời bằng giọng tiếng Việt phát thẳng qua mic ảo.
+May **luôn tự nhận mình là AI**.
+
+## Yêu cầu
+
+- Windows 10/11, Valorant trên PC.
+- Python 3.11+ (khuyến nghị 3.12).
+- [VB-Audio Virtual Cable](https://vb-audio.com/Cable/) (miễn phí) — tạo mic ảo cho May nói.
+- Một API tương thích OpenAI (OpenAI, OpenRouter, Groq, proxy nội bộ…): chỉ cần **Base URL + API key**.
+
+## Cài đặt (5 bước)
+
+```powershell
+git clone <repo> valorant-ai-teammate
+cd valorant-ai-teammate
+py -3.12 -m venv .venv
+.\.venv\Scripts\activate
+pip install -e ".[windows]"
+```
+
+## Chạy
+
+1. Mở Valorant, vào **Settings → Audio → Voice Chat → Input Device** chọn `CABLE Output (VB-Audio Virtual Cable)`.
+2. Mở terminal trong thư mục dự án, chạy:
+   ```powershell
+   .\.venv\Scripts\activate
+   python -m vat
+   ```
+   Hoặc dùng `scripts\run.bat`.
+3. Mở dashboard **http://127.0.0.1:8787** — nhập Base URL, API key, chọn model, bấm **Kiểm tra kết nối** rồi **Lưu cấu hình**.
+4. Nhập tên nhân vật đang chơi, nickname của bạn, tên đồng đội (nếu muốn May gọi tên).
+5. Bấm **Bắt đầu trận** để May chào và tự giới thiệu. Gọi "ê May …" để May trả lời.
+
+Kiểm tra thiết bị trước khi chơi: `python -m vat --check` (hoặc `python scripts/setup_check.py`).
+
+Muốn thử không cần âm thanh: `python -m vat --offline` (gõ chữ như đồng đội nói).
+
+## Cách May hoạt động
+
+- Nghe **2 nguồn**: tiếng game (loopback WASAPI) + mic thật của bạn.
+- Cắt câu bằng VAD, gửi STT → kiểm tra có gọi tên May không → LLM trả JSON → bộ lọc danh tính → TTS stream.
+- Trộn mic thật + giọng May vào `CABLE Input`; Valorant chọn `CABLE Output` làm mic.
+- Nếu API thiếu endpoint STT/TTS: tự dùng `faster-whisper` cục bộ / `edge-tts` miễn phí.
+
+## Giới hạn & rủi ro — đọc trước khi dùng
+
+- **Tiếng súng lẫn vào:** Valorant không tách voice khỏi SFX nên app nghe chung một luồng. Đã lọc bằng VAD + bandpass + ngưỡng nhưng vẫn có thể sót.
+- **Riot không chính thức cho phép** phần mềm bên thứ ba can thiệp vào game. App không đọc bộ nhớ game, không overlay, không auto-aim, nhưng bơm tiếng vào mic ảo có thể bị xem là can thiệp. Chỉ dùng với bạn bè, tự chịu rủi ro tài khoản.
+- **AI luôn tự nhận là AI** — không có chế độ giả làm người.
+- **Mic có thể mất khi app tắt đột ngột:** bật `watchdog = true` (mặc định) để tiến trình phụ giữ mic → cable. Nếu tắt watchdog mà app crash, đổi mic game về thiết bị thật.
+- **Không tự phát hiện round:** bấm "Round mới" trên dashboard để reset ngân sách nói; quên thì ngân sách tự nới theo thời gian.
+- **Chi phí API:** hiển thị ước tính trên dashboard, đặt hạn mức trong config để tự dừng.
+
+## Cấu trúc
+
+```
+src/vat/             # mã nguồn
+src/vat/audio/       # loopback, mic, VAD, mixer, echo guard, watchdog
+src/vat/pipeline/    # gate, identity guard, brain, session, orchestrator, STT/TTS
+src/vat/providers/   # OpenAI-compatible client + fake provider cho test
+src/vat/ui/          # dashboard Starlette + HTML thuần
+scripts/             # setup_check.py, build_exe.ps1, run.bat
+tests/               # pytest
+docs/                # thiết kế + kế hoạch triển khai
+```
+
+## Test
+
+```powershell
+pip install -e ".[dev]"
+pytest -q
+```
+
+Các test chạy được trên mọi hệ điều hành (dùng provider/âm thanh giả). Phần thiết bị âm thanh thật do `python -m vat --check` kiểm tra trên Windows.
+
+## Đóng gói .exe
+
+```powershell
+.\scripts\build_exe.ps1
+```
+
+Tạo `dist\MayValorant.exe` + vẫn cần file `config.toml` cạnh nó (hoặc để mặc định).

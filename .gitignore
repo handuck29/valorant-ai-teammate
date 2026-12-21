@@ -1,0 +1,16 @@
+.venv/
+venv/
+__pycache__/
+*.pyc
+.env
+config.toml
+persona.md
+logs/
+state.json
+*.spec
+dist/
+build/
+.pytest_cache/
+loopback_test.wav
+*.bak
+agent_token.txt
