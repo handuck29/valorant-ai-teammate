@@ -173,7 +173,7 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
     try:
         while not stop.is_set():
             mixer.set_bypass(state.bypass)
-            _apply_live_config(state, tts, orchestrator)
+            _apply_live_config(state, tts, orchestrator, provider=providers)
 
             if state.intro_pending:
                 state.intro_pending = False
@@ -238,7 +238,7 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
         _stop_watchdog(helper)
 
 
-def _apply_live_config(state: AppState, tts, orchestrator) -> None:
+def _apply_live_config(state: AppState, tts, orchestrator, provider=None) -> None:
     """Dashboard edits take effect without restarting the app."""
     live = state.config
     if tts.voice != live.api.tts_voice:
@@ -251,6 +251,20 @@ def _apply_live_config(state: AppState, tts, orchestrator) -> None:
         nickname=live.may.nickname,
         teammates=live.may.teammates,
     )
+    if provider is not None:
+        # The first thing a user does is paste base_url/api_key in the dashboard;
+        # without this the running app keeps failing with "chưa có API key".
+        from vat.providers.openai_compat import normalize_base_url
+
+        base = normalize_base_url(live.api.base_url)
+        if getattr(provider, "base_url", None) != base:
+            provider.base_url = base
+        if getattr(provider, "api_key", None) != live.api.api_key:
+            provider.api_key = live.api.api_key
+        for field in ("chat_model", "stt_model", "tts_model"):
+            want = getattr(live.api, field)
+            if getattr(provider, field, None) != want:
+                setattr(provider, field, want)
 
 
 def _spawn_watchdog(cfg: AppConfig, *, cable_device: str = ""):
