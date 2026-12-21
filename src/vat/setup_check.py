@@ -82,8 +82,13 @@ def _record_loopback(seconds: float, out_path: Path) -> bool:
         got = 0
         while got < frames:
             data = stream.read(1024, exception_on_overflow=False)
-            chunks.append(np.frombuffer(data, dtype=np.float32))
-            got += 1024
+            raw = np.frombuffer(data, dtype=np.float32)
+            if ch > 1:
+                # WASAPI loopback is interleaved (L R L R…); downmix to mono.
+                usable = (raw.size // ch) * ch
+                raw = raw[:usable].reshape(-1, ch).mean(axis=1)
+            chunks.append(raw)
+            got += raw.size
         stream.stop_stream()
         stream.close()
         pa.terminate()
@@ -148,10 +153,6 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     print(f"{FAIL} Còn mục chưa đạt — xem hướng dẫn ở trên.")
     return 1
-
-
-if __name__ == "__main__":  # pragma: no cover
-    raise SystemExit(main())
 
 
 if __name__ == "__main__":  # pragma: no cover
