@@ -79,6 +79,8 @@ class _BufferCapture:
         self._stream = None
         self._pa = None
         self.channels = 1
+        # Rate the device actually opened at; may differ from cfg.sample_rate.
+        self.capture_rate = cfg.sample_rate
 
     def read(self, n: int) -> np.ndarray:
         return self._ring.read_last(n)
@@ -88,7 +90,7 @@ class _BufferCapture:
         data = np.asarray(frames, dtype=np.float32)
         if data.ndim == 2 and self.channels > 1:
             data = data.reshape(-1, self.channels).mean(axis=1)
-        self._ring.push(to_mono16k(data, self.cfg.sample_rate))
+        self._ring.push(to_mono16k(data, self.capture_rate))
 
     def _push(self, indata) -> None:
         self._on_frames(indata)
@@ -133,6 +135,7 @@ class LoopbackCapture(_BufferCapture):
             rate = int(device["defaultSampleRate"])
             channels = int(device["maxInputChannels"])
             self.channels = max(1, channels)
+            self.capture_rate = rate
             self._stream = self._pa.open(
                 format=pyaudio.paFloat32,
                 channels=channels,
@@ -176,9 +179,10 @@ class MicCapture(_BufferCapture):
             raise DeviceError(describe_missing("sounddevice")) from exc
 
         device = self.cfg.mic_device or None
+        rate = self.cfg.sample_rate
         try:
             self._stream = sd.InputStream(
-                samplerate=self.cfg.sample_rate,
+                samplerate=rate,
                 channels=1,
                 dtype="float32",
                 blocksize=1024,
@@ -186,10 +190,35 @@ class MicCapture(_BufferCapture):
                 callback=self._sd_callback,
             )
             self._stream.start()
-        except Exception as exc:
-            raise DeviceError(
-                f"Không mở được mic '{self.cfg.mic_device or 'mặc định'}': {exc}"
-            ) from exc
+        except Exception as first_exc:
+            # Bluetooth headsets and some USB mics refuse 48 kHz. Fall back to
+            # the device's own default rate instead of failing to start.
+            try:
+                info = sd.query_devices(device, "input")
+                fallback = int(round(float(info.get("default_samplerate") or 0)))
+            except Exception:
+                fallback = 0
+            if not fallback or fallback == rate:
+                raise DeviceError(
+                    f"Không mở được mic '{self.cfg.mic_device or 'mặc định'}': {first_exc}"
+                ) from first_exc
+            try:
+                self._stream = sd.InputStream(
+                    samplerate=fallback,
+                    channels=1,
+                    dtype="float32",
+                    blocksize=1024,
+                    device=device,
+                    callback=self._sd_callback,
+                )
+                self._stream.start()
+                rate = fallback
+            except Exception as exc:
+                raise DeviceError(
+                    f"Không mở được mic '{self.cfg.mic_device or 'mặc định'}' "
+                    f"ở {self.cfg.sample_rate} Hz lẫn {fallback} Hz: {exc}"
+                ) from exc
+        self.capture_rate = rate
 
     def _sd_callback(self, indata, frames, time_info, status):  # pragma: no cover
         self._push(indata)
