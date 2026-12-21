@@ -43,7 +43,11 @@ Muốn thử không cần âm thanh: `python -m vat --offline` (gõ chữ như �
 - Nghe **2 nguồn**: tiếng game (loopback WASAPI) + mic thật của bạn.
 - Cắt câu bằng VAD, gửi STT → kiểm tra có gọi tên May không → LLM trả JSON → bộ lọc danh tính → TTS stream.
 - Trộn mic thật + giọng May vào `CABLE Input`; Valorant chọn `CABLE Output` làm mic.
-- Nếu API thiếu endpoint STT/TTS: tự dùng `faster-whisper` cục bộ / `edge-tts` miễn phí.
+- Nếu API thiếu endpoint STT/TTS: tự chuyển sang bản cục bộ — `faster-whisper` (STT) và `edge-tts` + `ffmpeg` (TTS). Hai thứ này **không cài sẵn** trong `.[windows]`; muốn dùng thì chạy thêm:
+  ```powershell
+  pip install faster-whisper edge-tts
+  ```
+  và cài `ffmpeg` (ví dụ `winget install ffmpeg` hoặc `pip install imageio-ffmpeg`) để giải mã MP3. Không cài thì app vẫn chạy, chỉ là khi API thiếu endpoint STT/TTS thì May không nghe/nói được — dashboard sẽ báo lỗi tiếng Việt chỉ rõ cách cài. `python -m vat --check` cho biết API của bạn có endpoint nào.
 
 ## Giới hạn & rủi ro — đọc trước khi dùng
 
@@ -62,7 +66,8 @@ src/vat/audio/       # loopback, mic, VAD, mixer, echo guard, watchdog
 src/vat/pipeline/    # gate, identity guard, brain, session, orchestrator, STT/TTS
 src/vat/providers/   # OpenAI-compatible client + fake provider cho test
 src/vat/ui/          # dashboard Starlette + HTML thuần
-scripts/             # setup_check.py, build_exe.ps1, run.bat
+src/vat/pc_agent/    # PC Agent: cổng điều khiển cho trợ lý (cổng 8790, có token)
+scripts/             # setup_check.py, build_exe.ps1, run.bat, start_pc_agent.bat, pc_ctl.py
 tests/               # pytest
 docs/                # thiết kế + kế hoạch triển khai
 ```

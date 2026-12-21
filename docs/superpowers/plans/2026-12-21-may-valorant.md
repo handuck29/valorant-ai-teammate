@@ -10,6 +10,8 @@
 
 **Spec:** `docs/2026-12-21-design.md`
 
+**Trạng thái (2026-12-21):** đã triển khai xong Task 1–18 + Task 19 (PC Agent), đã commit, `python -m pytest -q` → 259 passed. Các ô `[ ]` bên dưới giữ nguyên như kế hoạch gốc; những chỗ lệch so với kế hoạch: dashboard dùng Starlette (không phải FastAPI), `vat.setup_check` là module trong package (scripts/setup_check.py chỉ là wrapper), thêm `python -m vat --offline`. Phần âm thanh thật (Task 10–14, 17) chỉ kiểm chứng được trên Windows qua `python -m vat --check`.
+
 ## Global Constraints
 
 - Python >= 3.11.
@@ -1578,6 +1580,28 @@ Expected: tất cả pass.
 git add scripts/build_exe.ps1 scripts/run.bat tests/test_end_to_end.py src/vat/pipeline/orchestrator.py
 git commit -m "feat: packaging scripts and end-to-end test"
 ```
+
+---
+
+## Task 19: PC Agent — cổng điều khiển để trợ lý sửa trực tiếp trên PC, và các bổ sung sau Task 18
+
+**Files:**
+- Create: `src/vat/pc_agent/{__init__,__main__,server,security,files,executor}.py`, `scripts/pc_ctl.py`, `scripts/start_pc_agent.bat`, `tests/test_agent_{security,files,executor,server}.py`, `tests/test_pc_ctl.py`
+- Also added after Task 18: `vat.setup_check` (module), `vat --offline`, `vat.audio.player/runtime`, `vat.pipeline.orchestrator`, `tests/test_match_context.py`, `tests/test_voice_over_may.py`, `tests/test_runtime_glue.py`, `tests/test_player.py`, `tests/test_setup_check.py`
+
+**Interfaces:**
+- `python -m vat.pc_agent --root . --host 127.0.0.1 --port 8790 [--token X] [--allow-code]`
+- Auth: header `x-agent-token`; mọi route trừ `/health`; token tự sinh, ghi `agent_token.txt`.
+- Routes: `/health`, `/api/{status,ls,read,write,patch,delete,run,start,stop,logs,shutdown}`.
+- `scripts/pc_ctl.py --url URL --token TOKEN <lệnh>` (token cũng lấy từ `VAT_AGENT_TOKEN` hoặc `agent_token.txt`).
+- Security: `ALLOWED_PROGRAMS` (python/pytest/pip), `validate_command`, `resolve_within` (chặn ra ngoài `--root`, chặn ghi `.git`/`.venv`), `python -c` chặn trừ `--allow-code`, backup `*.bak` trước khi ghi.
+
+Thiết kế chi tiết ở `docs/2026-12-21-design.md` mục 6.9. Hướng dẫn chạy ở `README.md` mục "Chạy file điều khiển để trợ lý kết nối…".
+
+- [x] Server + auth + allow-list + files/executor/ProcessManager
+- [x] `scripts/pc_ctl.py` + tests
+- [x] README mục PC Agent, `.gitignore` thêm `agent_token.txt`, `*.bak`, `persona.md`, `persona.md` không commit
+- [x] Test toàn bộ: `python -m pytest -q` → 259 passed
 
 ---
 
