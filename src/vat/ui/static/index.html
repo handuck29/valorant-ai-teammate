@@ -59,6 +59,7 @@
   <span class="sub" id="engineBadge">đang tải…</span>
   <span class="pill off" id="muteBadge">May: đang nói được</span>
   <span class="pill" id="bypassBadge">Bypass: tắt</span>
+  <span class="pill off" id="errorBadge" style="display:none" title=""></span>
 </header>
 
 <main>
@@ -258,6 +259,15 @@ async function refreshStatus() {
   $("btnBypass").textContent = s.bypass ? "Tắt bypass" : "Bypass mic";
   $("costLine").textContent = "Chi phí ước tính: $" + (s.cost_usd || 0).toFixed(4) +
     (s.budget_usd ? " / hạn mức $" + s.budget_usd.toFixed(2) : "");
+  const errBadge = $("errorBadge");
+  if (s.last_error) {
+    errBadge.textContent = "Lỗi: " + s.last_error;
+    errBadge.title = s.last_error;
+    errBadge.className = "pill off";
+    errBadge.style.display = "";
+  } else {
+    errBadge.style.display = "none";
+  }
 }
 
 async function poll() {
@@ -271,7 +281,7 @@ async function poll() {
       if (r.kind === "drop") li.classList.add("drop");
       const who = document.createElement("span");
       who.className = "who";
-      who.textContent = (r.kind === "may" ? "May" : r.kind === "heard" ? (r.source === "mic" ? "Bạn" : "Đồng đội") : r.kind) +
+      who.textContent = (r.kind === "may" ? "May" : r.kind === "heard" ? (r.source === "mic" ? "Bạn" : "Đồng đội") : r.kind === "error" ? "Lỗi" : r.kind) +
         (r.note ? " · " + r.note : "") + " · " + (r.ts || "");
       li.appendChild(who);
       li.appendChild(document.createElement("br"));

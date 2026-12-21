@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import secrets
+import time
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
@@ -40,6 +41,24 @@ class AppState:
     audio_status: str = ""
     provider_factory: object | None = None
     match: dict = field(default_factory=_fresh_match)
+    last_error: str = ""
+
+    def note_error(self, message: str, *, source: str = "") -> None:
+        """Show a failure on the dashboard instead of only in the log file."""
+        text = (message or "").strip()
+        if not text:
+            return
+        self.last_error = text
+        self.transcript.append(
+            {
+                "ts": time.strftime("%H:%M:%S"),
+                "kind": "error",
+                "source": source,
+                "text": text,
+                "note": "",
+            }
+        )
+        del self.transcript[:-200]
 
 
 def _config_to_public(cfg: AppConfig) -> dict:
@@ -206,6 +225,7 @@ def create_app(state: AppState) -> Starlette:
                 "engine": state.engine,
                 "audio": state.audio_status,
                 "lan_token_required": state.config.ui.allow_lan,
+                "last_error": state.last_error,
             }
         )
 

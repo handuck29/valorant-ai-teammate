@@ -59,6 +59,32 @@ def test_localhost_needs_no_token(tmp_path):
     assert c.post("/api/mute", json={"muted": True}).status_code == 200
 
 
+def test_status_reports_last_error(tmp_path):
+    cfg = load_config(tmp_path / "c.toml")
+    st = AppState(config=cfg, session=Session(GateConfig()), gate=Gate(MayConfig()))
+    st.note_error("Thiếu edge-tts: pip install edge-tts")
+    c = TestClient(create_app(st))
+    body = c.get("/api/status").json()
+    assert body["last_error"] == "Thiếu edge-tts: pip install edge-tts"
+    assert any(r["kind"] == "error" for r in st.transcript)
+
+
+def test_status_clears_error_when_empty(tmp_path):
+    cfg = load_config(tmp_path / "c.toml")
+    st = AppState(config=cfg, session=Session(GateConfig()), gate=Gate(MayConfig()))
+    c = TestClient(create_app(st))
+    assert c.get("/api/status").json()["last_error"] == ""
+
+
+def test_note_error_keeps_transcript_bounded(tmp_path):
+    cfg = load_config(tmp_path / "c.toml")
+    st = AppState(config=cfg, session=Session(GateConfig()), gate=Gate(MayConfig()))
+    for i in range(250):
+        st.note_error(f"lỗi {i}")
+    assert len(st.transcript) <= 200
+    assert st.last_error == "lỗi 249"
+
+
 def test_api_key_never_returned(tmp_path):
     c = _client(tmp_path)
     c.post("/api/config", json={"api": {"api_key": "sk-secret"}})

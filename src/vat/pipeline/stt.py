@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from typing import Callable
 
 from vat.providers.base import Provider, ProviderError
 from vat.types import Transcript
@@ -31,9 +32,16 @@ STT_PROMPT = (
 
 
 class STTEngine:
-    def __init__(self, provider: Provider, *, prompt: str = STT_PROMPT) -> None:
+    def __init__(
+        self,
+        provider: Provider,
+        *,
+        prompt: str = STT_PROMPT,
+        on_error: Callable[[str], None] | None = None,
+    ) -> None:
         self.provider = provider
         self.prompt = prompt
+        self.on_error = on_error
 
     def transcribe(self, pcm: bytes, *, source: str, language: str = "vi") -> Transcript | None:
         """Speech to text. Returns None for empty audio or known hallucinations."""
@@ -69,6 +77,11 @@ class STTEngine:
             text = _local_transcribe(pcm, language=language)
         except Exception as exc:  # noqa: BLE001 - fallback must never crash the loop
             log.warning("STT cục bộ không khả dụng: %s", exc)
+            if self.on_error is not None:
+                self.on_error(
+                    "Không nghe được: API thiếu STT và bản cục bộ lỗi "
+                    f"({exc}). Cài: pip install faster-whisper"
+                )
             return None
         return self._accept(Transcript(text=text, language=language, source=source), source=source)
 

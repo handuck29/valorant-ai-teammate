@@ -70,6 +70,35 @@ def test_stt_local_failure_returns_none(monkeypatch):
     assert STTEngine(NoAudio()).transcribe(b"\x00" * 100, source="mic") is None
 
 
+def test_stt_reports_error_when_both_paths_fail(monkeypatch):
+    """User must see why May cannot hear, not just an empty log line."""
+
+    class NoAudio(FakeProvider):
+        def transcribe(self, *a, **kw):
+            raise ProviderError("404")
+
+    def boom(pcm, **kw):
+        raise RuntimeError("no model")
+
+    monkeypatch.setattr("vat.pipeline.stt._local_transcribe", boom)
+    seen: list[str] = []
+    STTEngine(NoAudio(), on_error=seen.append).transcribe(b"\x00" * 100, source="mic")
+    assert len(seen) == 1
+    assert "faster-whisper" in seen[0]
+
+
+def test_stt_stays_quiet_when_fallback_works(monkeypatch):
+    class NoAudio(FakeProvider):
+        def transcribe(self, *a, **kw):
+            raise ProviderError("404")
+
+    monkeypatch.setattr("vat.pipeline.stt._local_transcribe", lambda pcm, **kw: "ok local")
+    seen: list[str] = []
+    STTEngine(NoAudio(), on_error=seen.append).transcribe(b"\x00" * 100, source="mic")
+    assert seen == []
+
+
+
 def test_tts_uses_api_when_it_works():
     p = FakeProvider(pcm=b"pcm")
     assert b"".join(TTSEngine(p, voice="v").speak("chào")) == b"pcm"

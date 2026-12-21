@@ -61,7 +61,11 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
     status = providers.check()
     state.engine = pick_engines(status)
     state.provider_factory = lambda c: build_provider(c).check()
-    stt = STTEngine(providers)
+
+    def report_error(message: str) -> None:
+        state.note_error(message)
+
+    stt = STTEngine(providers, on_error=report_error)
     tts = TTSEngine(providers, voice=cfg.api.tts_voice)
     persona = load_persona()
     ai_name = cfg.may.name.capitalize()
@@ -117,7 +121,7 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
     out.start()
     state.audio_status = "ok"
 
-    worker = TTSWorker(tts, player)
+    worker = TTSWorker(tts, player, on_failed=report_error)
     worker.start()
     seg_loop = Segmenter(cfg.gate)
     seg_mic = Segmenter(cfg.gate)
