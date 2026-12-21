@@ -167,7 +167,7 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
             usage = getattr(providers, "last_usage", {}) or {}
             cost.add(estimate_cost(usage, cfg.api.price_in_per_1m, cfg.api.price_out_per_1m))
 
-    helper = _spawn_watchdog(state.config) if cfg.watchdog else None
+    helper = _spawn_watchdog(state.config, cable_device=cable_device) if cfg.watchdog else None
     next_tick = time.monotonic()
 
     try:
@@ -253,8 +253,13 @@ def _apply_live_config(state: AppState, tts, orchestrator) -> None:
     )
 
 
-def _spawn_watchdog(cfg: AppConfig):  # pragma: no cover - needs Windows audio
-    """Start the mic watchdog helper so the mic survives an app crash."""
+def _spawn_watchdog(cfg: AppConfig, *, cable_device: str = ""):
+    """Start the mic watchdog helper so the mic survives an app crash.
+
+    `cable_device` must be the *resolved* cable name: `cfg.audio.cable_device`
+    is empty by default (auto-detect), and the helper cannot resolve it on its
+    own — with no name it would forward the mic to the default speakers.
+    """
     import os
     import subprocess
 
@@ -264,8 +269,9 @@ def _spawn_watchdog(cfg: AppConfig):  # pragma: no cover - needs Windows audio
     ]
     if cfg.audio.mic_device:
         argv += ["--mic", cfg.audio.mic_device]
-    if cfg.audio.cable_device:
-        argv += ["--cable", cfg.audio.cable_device]
+    resolved_cable = cable_device or cfg.audio.cable_device
+    if resolved_cable:
+        argv += ["--cable", resolved_cable]
     try:
         return subprocess.Popen(argv)
     except Exception as exc:  # noqa: BLE001 - watchdog is best effort
