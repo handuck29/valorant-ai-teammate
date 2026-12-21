@@ -35,14 +35,22 @@ class RingBuffer:
         self._filled = min(self.capacity, self._filled + data.size)
 
     def read_last(self, n: int) -> np.ndarray:
-        n = min(int(n), self._filled)
+        """Return the newest `n` samples; pad with silence when not enough yet."""
+        n = int(n)
         if n <= 0:
             return np.zeros(0, dtype=np.float32)
-        start = (self._write - n) % self.capacity
-        if start + n <= self.capacity:
-            return self._buf[start : start + n].copy()
-        first = self.capacity - start
-        return np.concatenate([self._buf[start:], self._buf[: n - first]])
+        have = min(n, self._filled)
+        out = np.zeros(n, dtype=np.float32)
+        if have <= 0:
+            return out
+        start = (self._write - have) % self.capacity
+        if start + have <= self.capacity:
+            out[n - have :] = self._buf[start : start + have]
+        else:
+            first = self.capacity - start
+            out[n - have : n - have + first] = self._buf[start:]
+            out[n - have + first :] = self._buf[: have - first]
+        return out
 
     def clear(self) -> None:
         self._buf[:] = 0.0

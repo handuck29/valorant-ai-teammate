@@ -77,12 +77,21 @@ class _BufferCapture:
         self.name = name
         self._ring = RingBuffer(capacity=int(TARGET_SR * 30))
         self._stream = None
+        self._pa = None
+        self.channels = 1
 
     def read(self, n: int) -> np.ndarray:
         return self._ring.read_last(n)
 
+    def _on_frames(self, frames: np.ndarray) -> None:
+        """Frames already shaped as (samples, channels) or (samples,) in float32."""
+        data = np.asarray(frames, dtype=np.float32)
+        if data.ndim == 2 and self.channels > 1:
+            data = data.reshape(-1, self.channels).mean(axis=1)
+        self._ring.push(to_mono16k(data, self.cfg.sample_rate))
+
     def _push(self, indata) -> None:
-        self._ring.push(to_mono16k(indata, self.cfg.sample_rate))
+        self._on_frames(indata)
 
     def start(self) -> None:  # pragma: no cover - needs Windows audio
         raise NotImplementedError
@@ -94,6 +103,11 @@ class _BufferCapture:
                 self._stream.close()
             finally:
                 self._stream = None
+        if self._pa is not None:
+            try:
+                self._pa.terminate()
+            finally:
+                self._pa = None
 
 
 class LoopbackCapture(_BufferCapture):
@@ -118,6 +132,7 @@ class LoopbackCapture(_BufferCapture):
                         break
             rate = int(device["defaultSampleRate"])
             channels = int(device["maxInputChannels"])
+            self.channels = max(1, channels)
             self._stream = self._pa.open(
                 format=pyaudio.paFloat32,
                 channels=channels,
@@ -135,10 +150,14 @@ class LoopbackCapture(_BufferCapture):
     def _callback(self, in_data, frame_count, time_info, status):  # pragma: no cover
         import pyaudiowpatch as pyaudio
 
-        frames = np.frombuffer(in_data, dtype=np.float32)
-        if frames.size:
-            self._ring.push(to_mono16k(frames.reshape(-1, 2) if frames.size % 2 == 0 else frames,
-                                       self.cfg.sample_rate))
+        try:
+            frames = np.frombuffer(in_data, dtype=np.float32)
+            if frames.size:
+                usable = (frames.size // self.channels) * self.channels
+                if usable:
+                    self._on_frames(frames[:usable])
+        except Exception:  # noqa: BLE001 - a bad buffer must not kill capture
+            pass
         return (None, pyaudio.paContinue)
 
 
