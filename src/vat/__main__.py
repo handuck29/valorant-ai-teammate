@@ -47,10 +47,15 @@ def build_provider(cfg: AppConfig) -> OpenAICompatProvider:
 
 def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None:  # pragma: no cover
     """Vòng lặp âm thanh thật. Chỉ chạy được trên Windows có thiết bị âm thanh."""
-    from vat.audio.capture import LoopbackCapture, MicCapture
-    from vat.audio.devices import require_cable
+    import numpy as np
+
+    from vat.audio.capture import LoopbackCapture, MicCapture, to_mono16k
+    from vat.audio.devices import find_cable_input, list_output_devices, require_cable
+    from vat.audio.echo_guard import EchoGuard
     from vat.audio.mixer import CableOutput, Mixer
-    from vat.audio.vad import Segmenter, bandpass
+    from vat.audio.player import VoicePlayer, resample_to
+    from vat.audio.runtime import BargeIn, TTSWorker, to_pcm16
+    from vat.audio.vad import Segmenter, bandpass, frame_energy
 
     providers = build_provider(cfg)
     status = providers.check()
@@ -94,56 +99,53 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
     mic = MicCapture(cfg.audio)
     mixer = Mixer(sample_rate=cfg.audio.sample_rate)
     echo = EchoGuard()
-    cable_device = require_cable(
-        [cfg.audio.cable_device] if cfg.audio.cable_device else []
+    outputs = list_output_devices()
+    cable_device = (
+        cfg.audio.cable_device
+        or find_cable_input(outputs)
+        or require_cable(outputs)
     )
-    out = CableOutput(cable_device, sample_rate=cfg.audio.sample_rate)
+    sample_rate = cfg.audio.sample_rate
+    block = int(sample_rate / 50)  # 20 ms at 48 kHz -> one cable block
+    stt_block = int(16000 / 50)  # 320 samples = 20 ms at 16 kHz
+    block_s = block / float(sample_rate)
+    out = CableOutput(cable_device, sample_rate=sample_rate)
+    player = VoicePlayer(sample_rate=sample_rate, block=block)
 
     loopback.start()
     mic.start()
     out.start()
+    state.audio_status = "ok"
 
+    worker = TTSWorker(tts, player)
+    worker.start()
     seg_loop = Segmenter(cfg.gate)
     seg_mic = Segmenter(cfg.gate)
+    barge = BargeIn(threshold_s=0.3)
 
-    speaking = {"active": False, "until": 0.0}
-    tts_lock = threading.Lock()
-    tts_chunks: list = []
-
-    def say(text: str) -> None:
-        chunks = list(tts.speak(text))
-        if not chunks:
-            return
-        audio = b"".join(chunks)
-        import numpy as np
-
-        pcm24 = np.frombuffer(audio, dtype=np.int16).astype(np.float32) / 32768.0
-        # 24k -> 48k đơn giản bằng lặp mẫu (đủ tốt cho giọng nói ngắn)
-        from vat.audio.capture import to_mono16k
-        pcm48 = np.interp(
-            np.linspace(0, pcm24.size - 1, pcm24.size * 2),
-            np.arange(pcm24.size),
-            pcm24,
-        ).astype(np.float32)
-        dur = pcm48.size / cfg.audio.sample_rate
-        speaking["active"] = True
-        speaking["until"] = time.monotonic() + dur
-        echo.note_tts(dur, time.monotonic())
-        with tts_lock:
-            tts_chunks.append(pcm48)
-        _ = to_mono16k
-
-    def handle_transcript(transcript: Transcript) -> None:
-        result = orchestrator.handle(transcript)
+    def note(kind: str, text: str, source: str = "", note: str = "") -> None:
         state.transcript.append(
             {
                 "ts": time.strftime("%H:%M:%S"),
-                "kind": "heard",
-                "source": transcript.source,
-                "text": transcript.text,
-                "note": result.decision,
+                "kind": kind,
+                "source": source,
+                "text": text,
+                "note": note,
             }
         )
+
+    def speak(text: str) -> None:
+        worker.submit(text)
+
+    def send_to_stt(utterance: np.ndarray, source: str) -> None:
+        pcm = to_pcm16(utterance)
+        if source == "loopback":
+            pcm = to_pcm16(bandpass(utterance, 16000).astype(np.float32))
+        transcript = stt.transcribe(pcm, source=source)
+        if not transcript:
+            return
+        result = orchestrator.handle(transcript)
+        note("heard", transcript.text, source=transcript.source, note=result.decision)
         vat_logging.log_turn(
             {
                 "heard": transcript.text,
@@ -154,85 +156,90 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
             }
         )
         if result.say:
-            state.transcript.append(
-                {"ts": time.strftime("%H:%M:%S"), "kind": "may", "text": result.say}
-            )
-            say(result.say)
+            note("may", result.say)
+            speak(result.say)
             history.append((transcript.text, result.say))
             del history[:-6]
             usage = getattr(providers, "last_usage", {}) or {}
-            cost.add(
-                estimate_cost(
-                    usage, cfg.api.price_in_per_1m, cfg.api.price_out_per_1m
-                )
-            )
+            cost.add(estimate_cost(usage, cfg.api.price_in_per_1m, cfg.api.price_out_per_1m))
 
     helper = _spawn_watchdog(state.config) if cfg.watchdog else None
+    next_tick = time.monotonic()
 
     try:
         while not stop.is_set():
             mixer.set_bypass(state.bypass)
-            now = time.monotonic()
-            speaking["active"] = now < speaking["until"]
+            _apply_live_config(state, tts, orchestrator)
 
             if state.intro_pending:
                 state.intro_pending = False
-                say(f"Mình là {ai_name}, AI nói qua mic, vào trận thôi.")
-                state.transcript.append(
-                    {"ts": time.strftime("%H:%M:%S"), "kind": "may", "text": f"Mình là {ai_name}, AI nói qua mic, vào trận thôi."}
-                )
+                line = f"Mình là {ai_name}, AI nói qua mic, vào trận thôi."
+                note("may", line)
+                speak(line)
 
-            if state.forced_says and not speaking["active"]:
+            if state.forced_says and not player.active:
                 topic = state.forced_says.pop(0)
-                reply = orchestrator.handle(Transcript(text=f"{cfg.may.name} ơi {topic}", source="forced"))
+                reply = orchestrator.handle(
+                    Transcript(text=f"{state.config.may.name} ơi {topic}", source="forced")
+                )
                 if reply.say:
-                    state.transcript.append(
-                        {"ts": time.strftime("%H:%M:%S"), "kind": "may", "text": reply.say}
-                    )
-                    say(reply.say)
+                    note("may", reply.say)
+                    speak(reply.say)
 
-            mic_pcm = mic.read(3200)
-            loop_pcm = loopback.read(3200)
+            mic_pcm = mic.read(stt_block)
+            loop_pcm = loopback.read(stt_block)
+            now = time.monotonic()
 
-            voice_active = False
-            if speaking["active"] and echo.remaining(now) < 4.0:
-                # Barge-in: ai đang nói mà mic có tiếng người
-                from vat.audio.vad import frame_energy
+            # Barge-in: someone talks over May for >= 0.3 s → stop her immediately.
+            ai_speaking = player.active
+            voice = ai_speaking and frame_energy(mic_pcm) > cfg.gate.energy_floor * 3
+            if barge.push(speaking=ai_speaking, voice=voice, dt=block_s):
+                worker.cancel()
 
-                if frame_energy(mic_pcm) > cfg.gate.energy_floor * 4:
-                    voice_active = True
-            if speaking["active"] and voice_active and echo.remaining(now) < 1.5:
-                # người nói chen vào => dừng TTS
-                speaking["until"] = now
-                with tts_lock:
-                    tts_chunks.clear()
+            for utterance in seg_loop.push(loop_pcm):
+                if not echo.is_echo(now):
+                    send_to_stt(utterance, "loopback")
 
-            if not echo.is_echo(now):
-                for utt in seg_loop.push(loop_pcm):
-                    t = stt.transcribe(bandpass(utt, 16000).astype("float32").tobytes(), source="loopback")
-                    if t:
-                        handle_transcript(t)
+            for utterance in seg_mic.push(mic_pcm):
+                if not echo.is_echo(time.monotonic()):
+                    send_to_stt(utterance, "mic")
 
-            for utt in seg_mic.push(mic_pcm):
-                if echo.is_echo(time.monotonic()):
-                    continue
-                t = stt.transcribe(utt.tobytes(), source="mic")
-                if t:
-                    handle_transcript(t)
+            voice_chunk = player.next_chunk(block)
+            if voice_chunk is not None:
+                echo.note_tts(block_s, time.monotonic())
+            mic_out = resample_to(mic_pcm, 16000, sample_rate)
+            out.write(mixer.mix(mic_out, voice_chunk))
 
-            with tts_lock:
-                pending = tts_chunks.pop(0) if tts_chunks else None
-            mix = mixer.mix(mic_pcm, pending)
-            out.write(mix)
-            time.sleep(0.01)
+            next_tick += block_s
+            delay = next_tick - time.monotonic()
+            if delay > 0:
+                time.sleep(delay)
+            elif delay < -0.5:
+                next_tick = time.monotonic()
     except KeyboardInterrupt:
         pass
     finally:
         mixer.set_bypass(True)
+        worker.stop()
         loopback.stop()
         mic.stop()
         out.stop()
         _stop_watchdog(helper)
+
+
+def _apply_live_config(state: AppState, tts, orchestrator) -> None:
+    """Dashboard edits take effect without restarting the app."""
+    live = state.config
+    if tts.voice != live.api.tts_voice:
+        tts.voice = live.api.tts_voice
+    ai_name = live.may.name.capitalize()
+    if orchestrator.ai_name != ai_name:
+        orchestrator.ai_name = ai_name
+    state.gate.set_context(
+        agent=live.may.agent,
+        nickname=live.may.nickname,
+        teammates=live.may.teammates,
+    )
 
 
 def _spawn_watchdog(cfg: AppConfig):  # pragma: no cover - needs Windows audio
@@ -316,7 +323,7 @@ def main(argv: list[str] | None = None) -> int:
     vat_logging.setup("INFO", path=log_path)
 
     if args.check:
-        from scripts.setup_check import main as check_main
+        from vat.setup_check import main as check_main
 
         return check_main(["--config", args.config] if args.config else [])
 
