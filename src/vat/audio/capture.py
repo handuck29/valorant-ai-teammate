@@ -153,9 +153,11 @@ class LoopbackCapture(_BufferCapture):
         try:
             frames = np.frombuffer(in_data, dtype=np.float32)
             if frames.size:
-                usable = (frames.size // self.channels) * self.channels
+                channels = max(1, int(self.channels))
+                usable = (frames.size // channels) * channels
                 if usable:
-                    self._on_frames(frames[:usable])
+                    # Interleaved bytes -> (frames, channels) so _on_frames can downmix.
+                    self._on_frames(frames[:usable].reshape(-1, channels))
         except Exception:  # noqa: BLE001 - a bad buffer must not kill capture
             pass
         return (None, pyaudio.paContinue)

@@ -44,6 +44,50 @@ def test_loopback_callback_odd_buffer_does_not_crash():
     assert cap.read(4).shape == (4,)
 
 
+def test_loopback_callback_downmixes_interleaved_stereo(monkeypatch):
+    """PyAudioWPatch hands the callback interleaved bytes, not a 2-D array.
+
+    Without reshaping, the L/R samples are treated as mono: half the length,
+    double-speed, and the two channels leak into each other.
+    """
+    import sys
+    import types
+
+    fake = types.ModuleType("pyaudiowpatch")
+    fake.paContinue = 0
+    monkeypatch.setitem(sys.modules, "pyaudiowpatch", fake)
+
+    cap = LoopbackCapture(AudioConfig(sample_rate=48000))
+    cap.channels = 2
+    frames = np.tile(np.array([0.2, -0.4], dtype=np.float32), 480)  # 480 stereo frames
+    in_data = frames.tobytes()
+    ret = cap._callback(in_data, 480, None, 0)
+    assert ret[1] == fake.paContinue
+
+    out = cap.read(320)  # 480 frames @48k -> 160 samples? No: 480 stereo frames = 960 floats; 480 frames = 10ms -> 160 @16k
+    assert out.shape == (320,)
+    tail = out[-160:]
+    assert np.all(np.abs(tail - (-0.1)) < 0.05), f"got {tail[:8]}"
+
+
+def test_loopback_callback_handles_odd_buffer():
+    import sys
+    import types
+
+    fake = types.ModuleType("pyaudiowpatch")
+    fake.paContinue = 0
+    sys.modules["pyaudiowpatch"] = fake
+    try:
+        cap = LoopbackCapture(AudioConfig(sample_rate=48000))
+        cap.channels = 2
+        in_data = np.arange(9, dtype=np.float32).tobytes()  # truncated: odd count
+        ret = cap._callback(in_data, 4, None, 0)
+        assert ret[1] == fake.paContinue
+        assert cap.read(4).shape == (4,)
+    finally:
+        sys.modules.pop("pyaudiowpatch", None)
+
+
 def test_mic_capture_defaults_to_one_channel():
     assert MicCapture(AudioConfig()).channels == 1
 
