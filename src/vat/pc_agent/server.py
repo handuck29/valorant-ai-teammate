@@ -139,6 +139,11 @@ def create_agent_app(root: Path, token: str, *, allow_code: bool = False) -> Sta
         argv = body.get("argv") or [which_python(), "-m", "vat"]
         if not isinstance(argv, list):
             return _err("Cần 'argv' là mảng")
+        argv = [str(a) for a in argv]
+        if argv and argv[0].startswith("-"):
+            # `start -- -m vat` (or "python -m vat") — a bare flag list means
+            # "run this with the same interpreter as the agent".
+            argv = [which_python(), *argv]
         name = str(body.get("name", "vat"))
         env_extra = body.get("env") if isinstance(body.get("env"), dict) else None
         try:

@@ -54,6 +54,70 @@ def test_pc_ctl_health_against_live_app(tmp_path):
     assert body["ok"] is True and body["agent"]
 
 
+def _load_pc_ctl():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("pc_ctl", ROOT / "scripts" / "pc_ctl.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class _FakeClient:
+    calls: list[tuple[str, object]] = []
+
+    def __init__(self, url, token):
+        self.url = url
+
+    def run(self, argv, *, timeout_s=120.0):
+        _FakeClient.calls.append(("run", argv))
+        return {"ok": True, "stdout": "5 passed\n", "stderr": "", "returncode": 0,
+                "duration_s": 0.1, "timed_out": False}
+
+    def start(self, argv=None, *, name="vat"):
+        _FakeClient.calls.append(("start", argv))
+        return {"ok": True, "pid": 1}
+
+    def status(self):
+        _FakeClient.calls.append(("status", None))
+        return {"ok": True}
+
+
+def test_pc_ctl_run_dispatches_argv(monkeypatch, capsys):
+    mod = _load_pc_ctl()
+    _FakeClient.calls = []
+    monkeypatch.setattr(mod, "AgentClient", _FakeClient)
+    rc = mod.main(["--token", "t", "run", "--", sys.executable, "-m", "pytest", "-q"])
+    assert rc == 0
+    assert _FakeClient.calls == [("run", [sys.executable, "-m", "pytest", "-q"])]
+    out = capsys.readouterr().out
+    assert "5 passed" in out and '"returncode": 0' in out
+
+
+def test_pc_ctl_run_without_dashdash(monkeypatch):
+    mod = _load_pc_ctl()
+    _FakeClient.calls = []
+    monkeypatch.setattr(mod, "AgentClient", _FakeClient)
+    assert mod.main(["--token", "t", "run", "python", "-m", "pytest", "-q"]) == 0
+    assert _FakeClient.calls == [("run", ["python", "-m", "pytest", "-q"])]
+
+
+def test_pc_ctl_start_dispatches_argv(monkeypatch):
+    mod = _load_pc_ctl()
+    _FakeClient.calls = []
+    monkeypatch.setattr(mod, "AgentClient", _FakeClient)
+    assert mod.main(["--token", "t", "start", "--", "-m", "vat", "--config", "config.toml"]) == 0
+    assert _FakeClient.calls == [("start", ["-m", "vat", "--config", "config.toml"])]
+
+
+def test_pc_ctl_status_still_dispatches(monkeypatch):
+    mod = _load_pc_ctl()
+    _FakeClient.calls = []
+    monkeypatch.setattr(mod, "AgentClient", _FakeClient)
+    assert mod.main(["--token", "t", "status"]) == 0
+    assert _FakeClient.calls == [("status", None)]
+
+
 def test_launcher_bat_files_exist_and_reference_real_modules():
     for name in ("start_pc_agent.bat", "run.bat"):
         text = (ROOT / "scripts" / name).read_text(encoding="utf-8")

@@ -149,6 +149,26 @@ def test_start_logs_stop(agent):
     assert stopped["stopped"] is True
 
 
+def test_start_prepends_interpreter_when_only_flags_given(agent):
+    """`start -- -m vat` is the documented call; it must not be rejected."""
+    client, root = agent
+    (root / "srv.py").write_text("import time\nprint('flag-agent', flush=True)\ntime.sleep(30)\n")
+    started = client.post(
+        "/api/start", headers=HEADERS, json={"argv": ["-m", "pytest", "--version"], "name": "flg"}
+    ).json()
+    assert started["started"] is True
+    assert started["argv"][0] == sys.executable
+    client.post("/api/stop", headers=HEADERS, json={"name": "flg"})
+
+
+def test_start_rejects_shell_like_program(agent):
+    client, _ = agent
+    r = client.post(
+        "/api/start", headers=HEADERS, json={"argv": ["rm", "-rf", "/"], "name": "x"}
+    )
+    assert r.status_code == 400
+
+
 def test_index_page_lists_no_token(agent):
     client, _ = agent
     client.cookies.set("x", "y")

@@ -193,11 +193,13 @@ def main(argv: list[str] | None = None) -> int:
 
     p_run = sub.add_parser("run")
     p_run.add_argument("--timeout", type=float, default=120.0)
-    p_run.add_argument("cmd", nargs=argparse.REMAINDER)
+    # dest="argv": "cmd" is the sub-command name set by add_subparsers; a positional
+    # also called "cmd" would overwrite it and the dispatch below would never match.
+    p_run.add_argument("argv", nargs=argparse.REMAINDER, help="lệnh cần chạy (sau --)")
 
     p_start = sub.add_parser("start")
     p_start.add_argument("--name", default="vat")
-    p_start.add_argument("cmd", nargs=argparse.REMAINDER)
+    p_start.add_argument("argv", nargs=argparse.REMAINDER, help="lệnh khởi động (mặc định -m vat)")
 
     p_stop = sub.add_parser("stop")
     p_stop.add_argument("--name", default="vat")
@@ -236,7 +238,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd == "delete":
             _print(client.delete(args.path))
         elif args.cmd == "run":
-            cmd = list(args.cmd)
+            cmd = list(args.argv)
             if cmd and cmd[0] == "--":
                 cmd = cmd[1:]
             data = client.run(cmd, timeout_s=args.timeout)
@@ -245,7 +247,7 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({k: data[k] for k in ("ok", "returncode", "duration_s", "timed_out")}, ensure_ascii=False))
             return 0 if data.get("ok") else 1
         elif args.cmd == "start":
-            cmd = list(args.cmd) or None
+            cmd = list(args.argv)
             if cmd and cmd[0] == "--":
                 cmd = cmd[1:]
             _print(client.start(cmd or None, name=args.name))
