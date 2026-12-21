@@ -60,18 +60,18 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
     tts = TTSEngine(providers, voice=cfg.api.tts_voice)
     persona = load_persona()
     ai_name = cfg.may.name.capitalize()
-    context = dict(DEFAULT_CONTEXT)
     history: list[tuple[str, str]] = []
 
     def context_provider() -> TurnContext:
+        match = state.match
         return TurnContext(
-            agent=cfg.may.agent,
-            nickname=cfg.may.nickname,
-            teammates=cfg.may.teammates,
-            map_name=context["map_name"],
-            side=context["side"],
-            score=context["score"],
-            round_no=int(context["round_no"]),
+            agent=state.config.may.agent,
+            nickname=state.config.may.nickname,
+            teammates=list(state.config.may.teammates),
+            map_name=match.get("map_name", ""),
+            side=match.get("side", ""),
+            score=match.get("score", ""),
+            round_no=int(match.get("round_no", 0) or 0),
             history=list(history[-6:]),
         )
 
@@ -167,6 +167,8 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
                 )
             )
 
+    helper = _spawn_watchdog(state.config) if cfg.watchdog else None
+
     try:
         while not stop.is_set():
             mixer.set_bypass(state.bypass)
@@ -230,6 +232,36 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
         loopback.stop()
         mic.stop()
         out.stop()
+        _stop_watchdog(helper)
+
+
+def _spawn_watchdog(cfg: AppConfig):  # pragma: no cover - needs Windows audio
+    """Start the mic watchdog helper so the mic survives an app crash."""
+    import os
+    import subprocess
+
+    argv = [
+        sys.executable, "-m", "vat.audio.helper",
+        "--parent-pid", str(os.getpid()),
+    ]
+    if cfg.audio.mic_device:
+        argv += ["--mic", cfg.audio.mic_device]
+    if cfg.audio.cable_device:
+        argv += ["--cable", cfg.audio.cable_device]
+    try:
+        return subprocess.Popen(argv)
+    except Exception as exc:  # noqa: BLE001 - watchdog is best effort
+        print(f"Không bật được watchdog: {exc}", file=sys.stderr)
+        return None
+
+
+def _stop_watchdog(proc) -> None:  # pragma: no cover
+    if proc is None:
+        return
+    try:
+        proc.terminate()
+    except Exception:
+        pass
 
 
 def run_offline(cfg: AppConfig, stop: threading.Event) -> None:  # pragma: no cover

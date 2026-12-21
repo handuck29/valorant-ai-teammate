@@ -196,6 +196,26 @@ function fill(cfg) {
   $("budget").value = cfg.gate.max_per_10min;
 }
 
+function fillContext(ctx) {
+  $("mapName").value = ctx.map_name || "";
+  $("side").value = ctx.side || "";
+  $("score").value = ctx.score || "";
+  $("roundNo").value = ctx.round_no || 0;
+}
+
+function collectContext() {
+  return {
+    map_name: $("mapName").value.trim(),
+    side: $("side").value,
+    score: $("score").value.trim(),
+    round_no: parseInt($("roundNo").value, 10) || 0,
+  };
+}
+
+async function saveContext() {
+  return api("/api/context", { method: "POST", body: JSON.stringify(collectContext()) });
+}
+
 function collect() {
   return {
     api: {
@@ -222,6 +242,11 @@ function collect() {
 
 async function load() {
   fill(await api("/api/config"));
+  fillContext(await api("/api/context"));
+  await refreshStatus();
+}
+
+async function refreshStatus() {
   const s = await api("/api/status");
   state = s;
   $("engineBadge").textContent = s.engine || "chưa rõ engine";
@@ -261,6 +286,7 @@ $("btnSave").onclick = async () => {
   try {
     const cfg = await api("/api/config", { method: "POST", body: JSON.stringify(collect()) });
     fill(cfg);
+    fillContext(await saveContext());
     toast("Đã lưu cấu hình");
     load();
   } catch (e) { toast("Lỗi lưu: " + e.message); }
@@ -288,12 +314,16 @@ $("btnBypass").onclick = async () => {
 
 $("btnMatch").onclick = async () => {
   await api("/api/config", { method: "POST", body: JSON.stringify(collect()) });
-  await api("/api/match", { method: "POST", body: "{}" });
+  await saveContext();
+  const r = await api("/api/match", { method: "POST", body: "{}" });
+  fillContext(await api("/api/context"));
   toast("Đã bắt đầu trận — May sẽ chào");
 };
 
 $("btnRound").onclick = async () => {
+  await saveContext();
   await api("/api/round", { method: "POST", body: "{}" });
+  fillContext(await api("/api/context"));
   toast("Round mới");
 };
 
@@ -306,7 +336,7 @@ $("btnSay").onclick = async () => {
 
 load();
 setInterval(poll, 1000);
-setInterval(load, 5000);
+setInterval(() => { refreshStatus().catch(() => {}); }, 5000);
 poll();
 </script>
 </body>

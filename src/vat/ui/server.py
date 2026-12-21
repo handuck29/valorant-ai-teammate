@@ -18,6 +18,12 @@ from vat.pipeline.session import CostMeter, Session
 
 STATIC_DIR = Path(__file__).parent / "static"
 
+DEFAULT_MATCH = {"map_name": "", "side": "", "score": "", "round_no": 0}
+
+
+def _fresh_match() -> dict:
+    return dict(DEFAULT_MATCH)
+
 
 @dataclass
 class AppState:
@@ -33,6 +39,7 @@ class AppState:
     config_path: Path | None = None
     audio_status: str = ""
     provider_factory: object | None = None
+    match: dict = field(default_factory=_fresh_match)
 
 
 def _config_to_public(cfg: AppConfig) -> dict:
@@ -138,13 +145,34 @@ def create_app(state: AppState) -> Starlette:
         state.bypass = bool(body.get("bypass", True))
         return JSONResponse({"bypass": state.bypass})
 
+    async def get_context(_request: Request) -> JSONResponse:
+        return JSONResponse(dict(state.match))
+
+    async def post_context(request: Request) -> JSONResponse:
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if isinstance(body, dict):
+            for key in ("map_name", "side", "score"):
+                if key in body:
+                    state.match[key] = str(body.get(key) or "").strip()[:60]
+            if "round_no" in body:
+                try:
+                    state.match["round_no"] = max(0, int(body.get("round_no") or 0))
+                except (TypeError, ValueError):
+                    state.match["round_no"] = 0
+        return JSONResponse(dict(state.match))
+
     async def post_round(_request: Request) -> JSONResponse:
         state.session.begin_round()
-        return JSONResponse({"ok": True})
+        state.match["round_no"] = int(state.match.get("round_no", 0) or 0) + 1
+        return JSONResponse({"ok": True, "round_no": state.match["round_no"]})
 
     async def post_match(_request: Request) -> JSONResponse:
         state.session.begin_match()
         state.intro_pending = True
+        state.match["round_no"] = 1
         return JSONResponse({"ok": True, "intro_pending": True})
 
     async def get_transcript(_request: Request) -> JSONResponse:
@@ -188,6 +216,8 @@ def create_app(state: AppState) -> Starlette:
         Route("/api/mute", post_mute, methods=["POST"]),
         Route("/api/say", post_say, methods=["POST"]),
         Route("/api/bypass", post_bypass, methods=["POST"]),
+        Route("/api/context", get_context, methods=["GET"]),
+        Route("/api/context", post_context, methods=["POST"]),
         Route("/api/round", post_round, methods=["POST"]),
         Route("/api/match", post_match, methods=["POST"]),
         Route("/api/transcript", get_transcript, methods=["GET"]),
