@@ -85,3 +85,54 @@ def test_live_config_updates_gate_context(tmp_path):
     assert state.gate.may.agent == "Reyna"
     assert state.gate.may.nickname == "Bin"
     assert state.gate.may.teammates == ["An", "Bình"]
+
+
+def test_offline_mode_uses_dashboard_state(tmp_path, monkeypatch, capsys):
+    """Offline mode shows a dashboard; mute and forced-say must work there too."""
+    import builtins
+    import threading
+
+    state = _state(tmp_path)
+    state.config.api.api_key = ""  # no network calls
+    state.session.set_muted(True)
+
+    lines = iter(["ê may vào A đi", "exit"])
+    monkeypatch.setattr(builtins, "input", lambda *a, **k: next(lines))
+
+    main_mod.run_offline(state.config, threading.Event(), state=state)
+    out = capsys.readouterr().out
+    # Muted session must block the reply, proving the dashboard's Session is used.
+    assert "May:" not in out
+    assert "muted" in out
+
+
+def test_offline_mode_reports_forced_say(tmp_path, monkeypatch, capsys):
+    import builtins
+    import threading
+
+    from vat.pipeline.orchestrator import Orchestrator
+    from vat.providers.fake import FakeProvider
+
+    state = _state(tmp_path)
+    state.provider_factory = None
+
+    captured = {}
+
+    def fake_handle(transcript):
+        captured["text"] = transcript.text
+        from vat.pipeline.orchestrator import TurnResult
+        return TurnResult("ok đội", "speak", transcript.text)
+
+    orch = Orchestrator(
+        gate=state.gate, session=state.session, provider=FakeProvider(reply="ok"),
+        persona="p", ai_name="May", context_provider=lambda: TurnContext(),
+    )
+    monkeypatch.setattr(orch, "handle", fake_handle)
+
+    lines = iter(["ê may xin chào", "exit"])
+    monkeypatch.setattr(builtins, "input", lambda *a, **k: next(lines))
+
+    main_mod.run_offline(state.config, threading.Event(), state=state, orchestrator=orch)
+    out = capsys.readouterr().out
+    assert "May: ok đội" in out
+    assert captured["text"] == "ê may xin chào"

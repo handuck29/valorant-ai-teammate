@@ -302,30 +302,47 @@ def _stop_watchdog(proc) -> None:  # pragma: no cover
         pass
 
 
-def run_offline(cfg: AppConfig, stop: threading.Event) -> None:  # pragma: no cover
-    """Chế độ gõ chữ: chạy được mọi nơi, không cần âm thanh. Dùng để thử pipeline."""
-    providers = build_provider(cfg)
-    status = providers.check()
-    ai_name = cfg.may.name.capitalize()
-    print(f"May offline — chat={'ok' if status.chat else 'lỗi'}, stt={'ok' if status.stt else 'thiếu'}, tts={'ok' if status.tts else 'thiếu'}")
-    if not status.chat:
-        print("Không gọi được API chat. Kiểm tra Base URL/API key trong dashboard.")
-    gate = Gate(cfg.may)
-    session = Session(cfg.gate)
-    orchestrator = Orchestrator(
-        gate=gate,
-        session=session,
-        provider=providers,
-        persona=load_persona(),
-        ai_name=ai_name,
-        context_provider=lambda: TurnContext(
-            agent=cfg.may.agent,
-            nickname=cfg.may.nickname,
-            teammates=cfg.may.teammates,
-        ),
-    )
+def run_offline(
+    cfg: AppConfig,
+    stop: threading.Event,
+    *,
+    state: AppState | None = None,
+    orchestrator: Orchestrator | None = None,
+) -> None:  # pragma: no cover
+    """Chế độ gõ chữ: chạy được mọi nơi, không cần âm thanh. Dùng để thử pipeline.
+
+    When the dashboard is up (`state` given) the loop must share its Session and
+    Gate so mute / ép nói / Bắt đầu trận / sửa config on the page take effect.
+    """
+    if orchestrator is None:
+        providers = build_provider(cfg)
+        status = providers.check()
+        ai_name = cfg.may.name.capitalize()
+        print(f"May offline — chat={'ok' if status.chat else 'lỗi'}, stt={'ok' if status.stt else 'thiếu'}, tts={'ok' if status.tts else 'thiếu'}")
+        if not status.chat:
+            print("Không gọi được API chat. Kiểm tra Base URL/API key trong dashboard.")
+        orchestrator = Orchestrator(
+            gate=state.gate if state is not None else Gate(cfg.may),
+            session=state.session if state is not None else Session(cfg.gate),
+            provider=providers,
+            persona=load_persona(),
+            ai_name=ai_name,
+            context_provider=lambda: TurnContext(
+                agent=cfg.may.agent,
+                nickname=cfg.may.nickname,
+                teammates=cfg.may.teammates,
+            ),
+        )
     print("Gõ câu như đồng đội nói (vd 'ê may vào A đi'). 'exit' để thoát.")
     while not stop.is_set():
+        if state is not None and state.forced_says:
+            topic = state.forced_says.pop(0)
+            reply = orchestrator.handle(
+                Transcript(text=f"{cfg.may.name} ơi {topic}", source="forced")
+            )
+            if reply.say:
+                print(f"May: {reply.say}")
+            continue
         try:
             text = input("> ").strip()
         except (EOFError, KeyboardInterrupt):
@@ -429,8 +446,40 @@ def _run_offline_mode(cfg: AppConfig, args) -> int:  # pragma: no cover
             daemon=True,
         ).start()
         print(f"Dashboard: http://127.0.0.1:{cfg.ui.port}")
+    providers = build_provider(cfg)
+    status = providers.check()
+    ai_name = cfg.may.name.capitalize()
+    print(
+        f"May offline — chat={'ok' if status.chat else 'lỗi'}, "
+        f"stt={'ok' if status.stt else 'thiếu'}, tts={'ok' if status.tts else 'thiếu'}"
+    )
+    if not status.chat:
+        print("Không gọi được API chat. Kiểm tra Base URL/API key trong dashboard.")
+
+    def context_provider() -> TurnContext:
+        # Read live so dashboard edits apply without restarting.
+        live = state.config
+        match = state.match
+        return TurnContext(
+            agent=live.may.agent,
+            nickname=live.may.nickname,
+            teammates=list(live.may.teammates),
+            map_name=match.get("map_name", ""),
+            side=match.get("side", ""),
+            score=match.get("score", ""),
+            round_no=int(match.get("round_no", 0) or 0),
+        )
+
+    orchestrator = Orchestrator(
+        gate=state.gate,
+        session=state.session,
+        provider=providers,
+        persona=load_persona(),
+        ai_name=ai_name,
+        context_provider=context_provider,
+    )
     try:
-        run_offline(cfg, stop)
+        run_offline(cfg, stop, state=state, orchestrator=orchestrator)
     finally:
         stop.set()
     return 0
