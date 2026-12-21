@@ -142,6 +142,10 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
         worker.submit(text)
 
     def send_to_stt(utterance: np.ndarray, source: str) -> None:
+        # Never block the audio path on budget: the mic keeps flowing to the
+        # cable, May just stops answering once the limit is hit.
+        if cost.over_budget():
+            return
         pcm = to_pcm16(utterance)
         if source == "loopback":
             pcm = to_pcm16(bandpass(utterance, 16000).astype(np.float32))
@@ -175,13 +179,21 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
             mixer.set_bypass(state.bypass)
             _apply_live_config(state, tts, orchestrator, provider=providers)
 
-            if state.intro_pending:
+            if state.intro_pending and not cost.over_budget():
                 state.intro_pending = False
                 line = f"Mình là {ai_name}, AI nói qua mic, vào trận thôi."
                 note("may", line)
                 speak(line)
 
-            if state.forced_says and not player.active:
+            if cost.over_budget() and not cost.exceeded_logged:
+                cost.exceeded_logged = True
+                state.note_error(
+                    f"Đã vượt hạn mức ${cost.budget_usd:.2f} (dùng ${cost.total:.4f}). "
+                    "May ngừng nói; tăng budget_usd trong config để nói tiếp."
+                )
+                log.warning("Vượt hạn mức chi phí, May tạm dừng nói")
+
+            if state.forced_says and not player.active and not cost.over_budget():
                 topic = state.forced_says.pop(0)
                 reply = orchestrator.handle(
                     Transcript(text=f"{state.config.may.name} ơi {topic}", source="forced")
@@ -241,8 +253,10 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
 def _apply_live_config(state: AppState, tts, orchestrator, provider=None) -> None:
     """Dashboard edits take effect without restarting the app."""
     live = state.config
-    if tts.voice != live.api.tts_voice:
+    if tts is not None and tts.voice != live.api.tts_voice:
         tts.voice = live.api.tts_voice
+    if state.cost.budget_usd != live.api.budget_usd:
+        state.cost.set_budget(live.api.budget_usd)
     ai_name = live.may.name.capitalize()
     if orchestrator.ai_name != ai_name:
         orchestrator.ai_name = ai_name
@@ -334,8 +348,27 @@ def run_offline(
             ),
         )
     print("Gõ câu như đồng đội nói (vd 'ê may vào A đi'). 'exit' để thoát.")
+
+    def sync_and_check_budget() -> bool:
+        """Re-read dashboard config; True when the limit blocks May right now."""
+        if state is None:
+            return False
+        _apply_live_config(
+            state, None, orchestrator, provider=getattr(orchestrator, "provider", None)
+        )
+        if not state.cost.over_budget():
+            return False
+        if not state.cost.exceeded_logged:
+            state.cost.exceeded_logged = True
+            print(
+                f"[dừng: đã vượt hạn mức ${state.cost.budget_usd:.2f} "
+                f"(đã dùng ${state.cost.total:.4f}). Tăng budget_usd để nói tiếp.]"
+            )
+        return True
+
     while not stop.is_set():
-        if state is not None and state.forced_says:
+        over = sync_and_check_budget()
+        if state is not None and state.forced_says and not over:
             topic = state.forced_says.pop(0)
             reply = orchestrator.handle(
                 Transcript(text=f"{cfg.may.name} ơi {topic}", source="forced")
@@ -350,6 +383,9 @@ def run_offline(
         if text.lower() in ("exit", "quit"):
             break
         if not text:
+            continue
+        # Re-check after input: the user may have just raised the budget.
+        if sync_and_check_budget():
             continue
         result = orchestrator.handle(Transcript(text=text, source="typed"))
         if result.say:

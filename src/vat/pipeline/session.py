@@ -88,11 +88,18 @@ class CostMeter:
         self.budget_usd = budget_usd
         self.total = 0.0
         self.exceeded = False
+        self.exceeded_logged = False
 
     def add(self, usd: float) -> None:
         self.total += max(usd, 0.0)
         if self.budget_usd > 0 and self.total > self.budget_usd:
             self.exceeded = True
+
+    def set_budget(self, budget_usd: float) -> None:
+        """Update the limit from the dashboard; re-arm the one-time warning."""
+        self.budget_usd = max(float(budget_usd or 0.0), 0.0)
+        self.exceeded_logged = False
+        self.exceeded = self.budget_usd > 0 and self.total > self.budget_usd
 
     def over_budget(self) -> bool:
         return self.budget_usd > 0 and self.total > self.budget_usd

@@ -64,3 +64,26 @@ def test_cost_meter_budget():
     assert not m.over_budget()
     m.add(0.02)
     assert m.over_budget() and m.exceeded
+
+
+def test_cost_meter_has_exceeded_logged_flag():
+    """The audio loop warns once; the flag must exist on the meter itself."""
+    m = CostMeter(budget_usd=0.01)
+    assert m.exceeded_logged is False
+    m.add(0.02)
+    m.exceeded_logged = True
+    assert m.exceeded_logged is True
+
+
+def test_cost_meter_set_budget_clears_logged_when_raised():
+    """Raising the budget from the dashboard must let May speak again."""
+    m = CostMeter(budget_usd=0.01)
+    m.add(0.02)
+    m.exceeded_logged = True
+    m.set_budget(0.10)
+    assert m.budget_usd == 0.10
+    assert not m.over_budget()
+    assert m.exceeded_logged is False
+    # Lowering below spend re-arms the warning.
+    m.set_budget(0.005)
+    assert m.over_budget() and m.exceeded_logged is False

@@ -136,3 +136,81 @@ def test_offline_mode_reports_forced_say(tmp_path, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "May: ok đội" in out
     assert captured["text"] == "ê may xin chào"
+
+
+def test_budget_limit_stops_may(tmp_path, monkeypatch, capsys):
+    """README promises 'đặt hạn mức trong config để tự dừng' — it must actually stop."""
+    import builtins
+    import threading
+
+    from vat.pipeline.orchestrator import Orchestrator
+    from vat.providers.fake import FakeProvider
+
+    state = _state(tmp_path)
+    state.config.api.budget_usd = 0.01  # config is the source of truth
+    state.cost.set_budget(0.01)
+    state.cost.add(0.02)  # already over budget
+
+    orch = Orchestrator(
+        gate=state.gate, session=state.session, provider=FakeProvider(reply="ok"),
+        persona="p", ai_name="May", context_provider=lambda: TurnContext(),
+    )
+    lines = iter(["ê may vào A đi", "exit"])
+    monkeypatch.setattr(builtins, "input", lambda *a, **k: next(lines))
+
+    main_mod.run_offline(state.config, threading.Event(), state=state, orchestrator=orch)
+    out = capsys.readouterr().out
+    assert "May:" not in out
+    assert "hạn mức" in out.lower()
+
+
+def test_live_config_syncs_budget_so_raising_it_resumes_speech(tmp_path):
+    """The budget error says 'tăng budget_usd để nói tiếp' — via dashboard too."""
+    state = _state(tmp_path)
+    state.cost.budget_usd = 0.01
+    state.cost.add(0.02)
+    state.cost.exceeded_logged = True
+    assert state.cost.over_budget()
+
+    state.config.api.budget_usd = 0.50
+    main_mod._apply_live_config(state, _TTS(), _orchestrator())
+
+    assert state.cost.budget_usd == 0.50
+    assert not state.cost.over_budget()
+    assert state.cost.exceeded_logged is False
+
+
+def test_offline_mode_resumes_when_budget_raised_in_dashboard(tmp_path, monkeypatch, capsys):
+    """The stop message says 'tăng budget_usd để nói tiếp' — dashboard edit must resume."""
+    import builtins
+    import threading
+
+    from vat.pipeline.orchestrator import Orchestrator
+    from vat.providers.fake import FakeProvider
+
+    state = _state(tmp_path)
+    state.config.api.budget_usd = 0.01
+    state.cost.set_budget(0.01)
+    state.cost.add(0.02)
+
+    orch = Orchestrator(
+        gate=state.gate, session=state.session, provider=FakeProvider(reply="ok"),
+        persona="p", ai_name="May", context_provider=lambda: TurnContext(),
+    )
+
+    prompts = {"n": 0}
+
+    def fake_input(*a, **k):
+        prompts["n"] += 1
+        if prompts["n"] == 1:
+            return "ê may vào A đi"          # blocked: over budget
+        if prompts["n"] == 2:
+            state.config.api.budget_usd = 1.0    # user raises limit on dashboard
+            return "ê may vào A đi"
+        return "exit"
+
+    monkeypatch.setattr(builtins, "input", fake_input)
+    main_mod.run_offline(state.config, threading.Event(), state=state, orchestrator=orch)
+    out = capsys.readouterr().out
+    assert "vượt hạn mức" in out
+    assert out.count("May: ok") == 1
