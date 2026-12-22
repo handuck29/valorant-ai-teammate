@@ -74,7 +74,9 @@ class AppConfig:
 
 
 def default_config_path() -> Path:
-    return Path.cwd() / "config.toml"
+    from vat.paths import app_dir
+
+    return app_dir() / "config.toml"
 
 
 def _apply_section(target: Any, values: dict[str, Any]) -> None:

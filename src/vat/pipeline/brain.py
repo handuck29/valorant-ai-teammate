@@ -34,7 +34,12 @@ class TurnContext:
 
 def load_persona(path: Path | None = None) -> str:
     """Read persona.md when present, otherwise use the built-in default."""
-    target = Path(path) if path is not None else Path("persona.md")
+    if path is not None:
+        target = Path(path)
+    else:
+        from vat.paths import app_dir
+
+        target = app_dir() / "persona.md"
     if target.exists():
         text = target.read_text(encoding="utf-8").strip()
         if text:

@@ -12,6 +12,7 @@ from pathlib import Path
 from vat.audio.devices import DeviceError
 from vat.audio.echo_guard import EchoGuard
 from vat.config import AppConfig, load_config
+from vat import paths
 from vat.pipeline.brain import TurnContext, load_persona
 from vat.pipeline.gate import Gate
 from vat.pipeline.orchestrator import Orchestrator
@@ -325,10 +326,14 @@ def _spawn_watchdog(cfg: AppConfig, *, cable_device: str = ""):
     import os
     import subprocess
 
-    argv = [
-        sys.executable, "-m", "vat.audio.helper",
-        "--parent-pid", str(os.getpid()),
-    ]
+    if paths.is_frozen():
+        # A one-file exe has no `python -m`; re-launch the exe in helper mode.
+        argv = [sys.executable, "--watchdog-helper", "--parent-pid", str(os.getpid())]
+    else:
+        argv = [
+            sys.executable, "-m", "vat.audio.helper",
+            "--parent-pid", str(os.getpid()),
+        ]
     if cfg.audio.mic_device:
         argv += ["--mic", cfg.audio.mic_device]
     resolved_cable = cable_device or cfg.audio.cable_device
@@ -431,6 +436,16 @@ def run_offline(
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+
+    # The one-file exe re-launches itself for the watchdog; handle that before
+    # argparse so the flag is not rejected as an unknown option.
+    if "--watchdog-helper" in argv:
+        from vat.audio import helper as watchdog
+
+        rest = [a for a in argv if a != "--watchdog-helper"]
+        return watchdog.main(rest)
+
     parser = argparse.ArgumentParser(description="May — đồng đội AI cho Valorant")
     parser.add_argument("--config", default=None, help="đường dẫn config.toml")
     parser.add_argument("--check", action="store_true", help="chỉ kiểm tra thiết bị/API rồi thoát")
@@ -439,7 +454,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     cfg = load_config(Path(args.config) if args.config else None)
-    log_path = Path("logs") / f"session-{time.strftime('%Y%m%d')}.jsonl"
+    log_path = paths.logs_path(f"session-{time.strftime('%Y%m%d')}.jsonl")
     vat_logging.setup("INFO", path=log_path)
 
     if args.check:
