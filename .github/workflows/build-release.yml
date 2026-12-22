@@ -52,6 +52,9 @@ jobs:
           # --help must exit 0 without touching audio or the network.
           & .\dist\MayValorant.exe --help | Out-Host
           if ($LASTEXITCODE -ne 0) { throw "exe --help failed: $LASTEXITCODE" }
+          # Verifies Tkinter/Tcl/Tk and the overlay window are really bundled.
+          & .\dist\MayValorant.exe --check-overlay | Out-Host
+          if ($LASTEXITCODE -ne 0) { throw "exe --check-overlay failed: $LASTEXITCODE" }
 
       - name: Attach exe to release
         if: startsWith(github.ref, 'refs/tags/')

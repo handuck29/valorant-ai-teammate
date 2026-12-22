@@ -82,3 +82,37 @@ def test_caps_to_15_words():
 def test_identity_forced():
     r = parse_reply("tao là người thật", ai_name="May", is_identity_question=True)
     assert r.say.startswith("Mình là May, AI")
+
+
+def test_parse_reply_extracts_draw_actions():
+    r = parse_reply(
+        '{"say": "bom 40 giây", "should_speak": true, '
+        '"draw": [{"type": "timer", "seconds": 40, "label": "Bom"}]}',
+        ai_name="May",
+        is_identity_question=False,
+    )
+    assert len(r.draw) == 1 and r.draw[0].kind == "timer" and r.draw[0].seconds == 40
+
+
+def test_parse_reply_drops_invalid_draw_entries():
+    r = parse_reply(
+        '{"say": "ok", "draw": [{"type": "aimbot"}, {"type": "text", "text": "A"}]}',
+        ai_name="May",
+        is_identity_question=False,
+    )
+    assert [a.kind for a in r.draw] == ["text"]
+
+
+def test_parse_reply_draw_without_speech_is_kept():
+    r = parse_reply(
+        '{"say": "", "should_speak": false, "draw": [{"type": "text", "text": "A"}]}',
+        ai_name="May",
+        is_identity_question=False,
+    )
+    assert r.should_speak is False
+    assert len(r.draw) == 1
+
+
+def test_parse_reply_prose_has_no_draw():
+    r = parse_reply("vào A đi", ai_name="May", is_identity_question=False)
+    assert r.draw == ()

@@ -103,3 +103,30 @@ def test_interrupt_passthrough():
     o = _orch()
     assert o.interrupt_if_needed(ai_speaking=True, voice_active_s=0.4)
     assert not o.interrupt_if_needed(ai_speaking=False, voice_active_s=0.4)
+
+
+def test_draw_actions_reach_the_result():
+    class DrawingProvider(FakeProvider):
+        def chat(self, messages):
+            return (
+                '{"say": "bom 40 giây", "should_speak": true, '
+                '"draw": [{"type": "timer", "seconds": 40, "label": "Bom"}]}'
+            )
+
+    o = _orch()
+    o.provider = DrawingProvider()
+    r = o.handle(Transcript(text="ê may bom nổ mấy giây", source="loopback"))
+    assert r.decision == "speak"
+    assert r.draw and r.draw[0].seconds == 40
+
+
+def test_draw_only_reply_is_not_dropped():
+    class SilentDraw(FakeProvider):
+        def chat(self, messages):
+            return '{"say": "", "should_speak": false, "draw": [{"type": "text", "text": "A"}]}'
+
+    o = _orch()
+    o.provider = SilentDraw()
+    r = o.handle(Transcript(text="ê may dịch chữ kia", source="loopback"))
+    assert r.decision == "draw"
+    assert r.say is None and len(r.draw) == 1

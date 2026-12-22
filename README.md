@@ -57,7 +57,9 @@ Muốn thử không cần âm thanh: `python -m vat --offline` (gõ chữ như �
 ## Giới hạn & rủi ro — đọc trước khi dùng
 
 - **Tiếng súng lẫn vào:** Valorant không tách voice khỏi SFX nên app nghe chung một luồng. Đã lọc bằng VAD + bandpass + ngưỡng nhưng vẫn có thể sót.
-- **Riot không chính thức cho phép** phần mềm bên thứ ba can thiệp vào game. App không đọc bộ nhớ game, không overlay, không auto-aim, nhưng bơm tiếng vào mic ảo có thể bị xem là can thiệp. Chỉ dùng với bạn bè, tự chịu rủi ro tài khoản.
+- **Riot không chính thức cho phép** phần mềm bên thứ ba can thiệp vào game. App không đọc bộ nhớ game, không auto-aim, mặc định không overlay, nhưng bơm tiếng vào mic ảo có thể bị xem là can thiệp. Chỉ dùng với bạn bè, tự chịu rủi ro tài khoản.
+- **Overlay vẽ chữ/đồng hồ bom** (tắt mặc định): cửa sổ Tkinter nổi, không đụng tiến trình game, nhưng là can thiệp bên thứ ba — rủi ro cao hơn, tự cân nhắc. Xem mục 8 trong [HUONG-DAN.md](HUONG-DAN.md).
+- **Quán net không có admin:** app tự chuyển sang chế độ tai nghe — May nói vào tai bạn, đồng đội không nghe, không cần cài VB-Cable. Muốn May nói vào voice chat vẫn cần VB-Cable + admin. Chi tiết mục 9 trong [HUONG-DAN.md](HUONG-DAN.md).
 - **AI luôn tự nhận là AI** — không có chế độ giả làm người.
 - **Mic có thể mất khi app tắt đột ngột:** bật `watchdog = true` (mặc định) để tiến trình phụ giữ mic → cable. Nếu tắt watchdog mà app crash, đổi mic game về thiết bị thật.
 - **Không tự phát hiện round:** bấm "Round mới" trên dashboard để reset ngân sách nói; quên thì ngân sách tự nới theo thời gian.

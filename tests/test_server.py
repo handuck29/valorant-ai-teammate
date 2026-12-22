@@ -188,3 +188,28 @@ def test_price_fields_roundtrip(tmp_path):
     assert r.status_code == 200
     data = c.get("/api/config").json()["api"]
     assert data["price_in_per_1m"] == 0.15 and data["price_out_per_1m"] == 0.6
+
+
+def test_draw_and_output_mode_config_roundtrip(tmp_path):
+    import asyncio
+    from starlette.testclient import TestClient
+    from vat.config import load_config
+    from vat.pipeline.gate import Gate
+    from vat.pipeline.session import Session
+    from vat.ui.server import AppState, create_app
+
+    cfg = load_config(tmp_path / "c.toml")
+    st = AppState(
+        config=cfg, session=Session(cfg.gate), gate=Gate(cfg.may),
+        config_path=tmp_path / "c.toml",
+    )
+    with TestClient(create_app(st)) as c:
+        r = c.post("/api/config", json={"draw": {"enabled": True, "font_size": 32}, "audio": {"output_mode": "speakers"}})
+        assert r.status_code == 200
+        pub = c.get("/api/config").json()
+        assert pub["draw"]["enabled"] is True and pub["draw"]["font_size"] == 32
+        assert pub["audio"]["output_mode"] == "speakers"
+        s = c.get("/api/status").json()
+        assert s["draw_enabled"] is True and "overlay" in s
+        assert c.post("/api/draw/clear", json={}).json()["ok"] is True
+    assert st.draw_clear_pending is True

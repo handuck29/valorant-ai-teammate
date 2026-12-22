@@ -128,3 +128,13 @@ class CableOutput:
                 self._stream.close()
             finally:
                 self._stream = None
+
+
+class SpeakerOutput(CableOutput):
+    """Phát giọng May ra tai nghe/loa mặc định.
+
+    Dùng ở quán net khi không có quyền cài VB-Cable: mic thật vẫn do Valorant
+    dùng trực tiếp, app chỉ chen giọng May vào tai người chơi. Tuyệt đối không
+    ghi mic vào thiết bị này — sẽ tạo vòng lặp âm thanh.
+    """
+

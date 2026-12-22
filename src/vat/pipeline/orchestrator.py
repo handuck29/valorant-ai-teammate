@@ -23,6 +23,7 @@ class TurnResult:
     decision: str
     heard: str
     reason: str = ""
+    draw: tuple = ()
 
 
 class Orchestrator:
@@ -81,10 +82,14 @@ class Orchestrator:
             raw, ai_name=self.ai_name, is_identity_question=ctx.is_identity_question
         )
         if not reply.should_speak:
+            # A draw-only reply still counts as an answer: the screen changed.
+            if reply.draw:
+                self.session.note_spoken(now)
+                return TurnResult(None, "draw", heard, reply.reason, reply.draw)
             return TurnResult(None, "suppressed", heard, reply.reason)
 
         self.session.note_spoken(now)
-        return TurnResult(reply.say, "speak", heard, reply.reason)
+        return TurnResult(reply.say, "speak", heard, reply.reason, reply.draw)
 
     def interrupt_if_needed(self, *, ai_speaking: bool, voice_active_s: float) -> bool:
         return should_interrupt(ai_speaking=ai_speaking, voice_active_s=voice_active_s)

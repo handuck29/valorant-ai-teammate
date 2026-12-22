@@ -42,6 +42,10 @@ class AudioConfig:
     mic_device: str = ""
     cable_device: str = ""
     sample_rate: int = 48000
+    # "auto"  = dùng VB-Cable nếu có, không có thì nói ra tai nghe (quán net)
+    # "cable" = bắt buộc VB-Cable, báo lỗi nếu thiếu
+    # "speakers" = luôn nói ra tai nghe/loa, không bao giờ đụng vào mic
+    output_mode: str = "auto"
 
 
 @dataclass
@@ -64,12 +68,23 @@ class UiConfig:
 
 
 @dataclass
+class DrawConfig:
+    """Overlay chữ/đồng hồ. Mặc định tắt vì Vanguard có thể coi là can thiệp."""
+
+    enabled: bool = False
+    font_size: int = 26
+    x: int = -1  # -1 = tự canh giữa ngang
+    y: int = -1  # -1 = tự đặt gần mép trên
+
+
+@dataclass
 class AppConfig:
     api: ApiConfig = field(default_factory=ApiConfig)
     may: MayConfig = field(default_factory=MayConfig)
     audio: AudioConfig = field(default_factory=AudioConfig)
     gate: GateConfig = field(default_factory=GateConfig)
     ui: UiConfig = field(default_factory=UiConfig)
+    draw: DrawConfig = field(default_factory=DrawConfig)
     watchdog: bool = True
 
 
@@ -94,7 +109,7 @@ def load_config(path: Path | None = None) -> AppConfig:
     if target.exists():
         with target.open("rb") as fh:
             raw = tomllib.load(fh)
-        for section in ("api", "may", "audio", "gate", "ui"):
+        for section in ("api", "may", "audio", "gate", "ui", "draw"):
             values = raw.get(section)
             if isinstance(values, dict):
                 _apply_section(getattr(cfg, section), values)

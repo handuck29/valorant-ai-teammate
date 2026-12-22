@@ -26,6 +26,7 @@
          border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
          font: inherit; }
   textarea { resize: vertical; min-height: 60px; }
+  input[type=checkbox] { width: auto; padding: 0; margin: 0; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   .row > * { flex: 1 1 120px; }
   button { cursor: pointer; border: 1px solid var(--line); border-radius: 8px;
@@ -59,6 +60,7 @@
   <span class="sub" id="engineBadge">đang tải…</span>
   <span class="pill off" id="muteBadge">May: đang nói được</span>
   <span class="pill" id="bypassBadge">Bypass: tắt</span>
+  <span class="pill off" id="overlayBadge">Vẽ: tắt</span>
   <span class="pill off" id="errorBadge" style="display:none" title=""></span>
 </header>
 
@@ -142,6 +144,30 @@
   </section>
 
   <section>
+    <h2>Âm thanh &amp; quán net</h2>
+    <label for="outputMode">May nói ra đâu</label>
+    <select id="outputMode">
+      <option value="auto">Tự động — có VB-Cable thì nói vào voice chat, không có thì nói vào tai nghe</option>
+      <option value="cable">Bắt buộc VB-Cable (May nói vào voice chat)</option>
+      <option value="speakers">Chỉ tai nghe/loa (quán net, không đụng mic)</option>
+    </select>
+    <div class="hint">Đổi mục này cần <b>khởi động lại</b> app. Chế độ quán net: May nói vào tai bạn, đồng đội không nghe — bạn nhắc lại. Không cần cài VB-Cable, không cần quyền admin.</div>
+  </section>
+
+  <section>
+    <h2>Vẽ lên màn hình (thử nghiệm)</h2>
+    <label style="display:flex;gap:8px;align-items:center;color:var(--text);font-size:14px">
+      <input type="checkbox" id="drawEnabled" style="width:auto"> Bật overlay chữ / đồng hồ bom
+    </label>
+    <label for="drawFont">Cỡ chữ</label>
+    <input id="drawFont" type="number" min="14" max="72">
+    <div class="row" style="margin-top:10px">
+      <button id="btnDrawClear">Xoá chữ trên màn hình</button>
+    </div>
+    <div class="hint">Game phải để <b>Borderless / Windowed Fullscreen</b>. Nói “May ơi bom 40 giây” để vẽ đồng hồ đếm ngược; “May ơi dịch …” để vẽ bản dịch. App không đọc bộ nhớ game, nhưng overlay là can thiệp bên thứ ba — <b>tự chịu rủi ro tài khoản</b>. Bật/tắt có hiệu lực ngay; cỡ chữ cần khởi động lại.</div>
+  </section>
+
+  <section>
     <h2>Điều khiển</h2>
     <div class="row">
       <button id="btnMute" class="warn">Tắt tiếng May</button>
@@ -210,6 +236,9 @@ function fill(cfg) {
   $("budgetUsd").value = cfg.api.budget_usd || 0;
   $("priceIn").value = cfg.api.price_in_per_1m || 0;
   $("priceOut").value = cfg.api.price_out_per_1m || 0;
+  $("outputMode").value = (cfg.audio && cfg.audio.output_mode) || "auto";
+  $("drawEnabled").checked = !!(cfg.draw && cfg.draw.enabled);
+  $("drawFont").value = (cfg.draw && cfg.draw.font_size) || 26;
 }
 
 function fillContext(ctx) {
@@ -256,6 +285,13 @@ function collect() {
       cooldown_s: parseFloat($("cooldown").value) || 2.5,
       max_per_10min: parseInt($("budget").value, 10) || 12,
     },
+    audio: {
+      output_mode: $("outputMode").value,
+    },
+    draw: {
+      enabled: $("drawEnabled").checked,
+      font_size: Math.max(14, Math.min(72, parseInt($("drawFont").value, 10) || 26)),
+    },
   };
 }
 
@@ -273,6 +309,11 @@ async function refreshStatus() {
   $("muteBadge").className = "pill " + (s.muted ? "off" : "on");
   $("bypassBadge").textContent = "Bypass: " + (s.bypass ? "BẬT" : "tắt");
   $("bypassBadge").className = "pill " + (s.bypass ? "off" : "on");
+  const ov = $("overlayBadge");
+  const ovOn = !!(s.draw_enabled && (s.overlay || "").startsWith("đang bật"));
+  ov.textContent = "Vẽ: " + (!s.draw_enabled ? "tắt" : (s.overlay || "đang mở"));
+  ov.className = "pill " + (ovOn ? "on" : "off");
+  ov.title = s.overlay || "";
   $("btnMute").textContent = s.muted ? "Bật tiếng May" : "Tắt tiếng May";
   $("btnBypass").textContent = s.bypass ? "Tắt bypass" : "Bypass mic";
   $("costLine").textContent = "Chi phí ước tính: $" + (s.cost_usd || 0).toFixed(4) +
@@ -338,6 +379,11 @@ $("btnMute").onclick = async () => {
 $("btnBypass").onclick = async () => {
   const r = await api("/api/bypass", { method: "POST", body: JSON.stringify({ bypass: !state.bypass }) });
   state.bypass = r.bypass; load();
+};
+
+$("btnDrawClear").onclick = async () => {
+  await api("/api/draw/clear", { method: "POST", body: "{}" });
+  toast("Đã xoá chữ trên màn hình");
 };
 
 $("btnMatch").onclick = async () => {

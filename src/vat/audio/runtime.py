@@ -22,17 +22,26 @@ def to_pcm16(samples: np.ndarray) -> bytes:
 
 
 def voice_over_may(
-    *, mic_energy: float, loop_energy: float, echo_active: bool, floor: float
+    *,
+    mic_energy: float,
+    loop_energy: float,
+    echo_active: bool,
+    floor: float,
+    speaker_mode: bool = False,
 ) -> bool:
     """Is a human talking over May right now?
 
     - Mic: while May is speaking the mic also carries her own echo, so ignore it
       then (the echo guard protects the transcript; barge-in uses the cable and
       a higher bar on the mic once TTS has started).
-    - Loopback (teammates through the game): never carries May's voice, so it is
-      always a valid barge-in source.
+    - Loopback (teammates through the game): in cable mode it never carries
+      May's voice, so it is always a valid barge-in source.
+    - Speaker mode (net cafe): loopback *does* carry May and is ignored by the
+      caller while she speaks; a loud close-talk mic can still interrupt her.
     """
     if loop_energy > max(floor * 6.0, 0.02):
+        return True
+    if speaker_mode and mic_energy > max(floor * 16.0, 0.08):
         return True
     if not echo_active and mic_energy > max(floor * 3.0, 0.015):
         return True

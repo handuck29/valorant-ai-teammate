@@ -70,8 +70,17 @@ def _context_block(ctx: TurnContext, ai_name: str) -> str:
 
 JSON_INSTRUCTION = (
     "Trả về DUY NHẤT một JSON object dạng "
-    '{"say": "...", "should_speak": true, "reason": "..."}, không markdown. '
-    "Câu trong say tối đa 15 từ, tiếng Việt. Nếu không nên nói, should_speak là false và say rỗng."
+    '{"say": "...", "should_speak": true, "reason": "...", "draw": []}, không markdown. '
+    "Câu trong say tối đa 15 từ, tiếng Việt. Nếu không nên nói, should_speak là false và say rỗng.\n"
+    "\n"
+    "`draw` là danh sách (tối đa 4) thứ cần hiện trên màn hình, rỗng nếu không cần:\n"
+    '- {"type": "timer", "seconds": 40, "label": "Bom"} — đếm ngược (1..900 giây).\n'
+    '- {"type": "text", "text": "...", "ttl_s": 8} — chữ ngắn (dịch, nhắc, callout); '
+    "ttl_s = số giây tự ẩn, 0 = để đến khi bị xoá.\n"
+    '- {"type": "clear"} — xoá hết chữ đang hiện.\n'
+    "Chỉ dùng draw khi người chơi nhờ xem/đếm/dịch. Không bịa số giây: nếu người chơi "
+    "không nói rõ thời gian thì hỏi lại thay vì đoán. "
+    "Khi được nhờ dịch, đặt bản dịch ngắn gọn vào draw text và nói một câu xác nhận."
 )
 
 
@@ -106,11 +115,15 @@ def _extract_json(raw: str) -> dict | None:
 
 
 def parse_reply(raw: str, *, ai_name: str, is_identity_question: bool) -> Reply:
+    from vat.draw.commands import parse_actions
+
     obj = _extract_json(raw)
+    draw: tuple = ()
     if obj is not None:
         say = str(obj.get("say", "") or "")
         should = bool(obj.get("should_speak", True))
         reason = str(obj.get("reason", "") or "")
+        draw = tuple(parse_actions(obj.get("draw")))
     else:
         say = raw
         should = True
@@ -118,11 +131,12 @@ def parse_reply(raw: str, *, ai_name: str, is_identity_question: bool) -> Reply:
 
     say = cap_words(clean_for_speech(say), 15)
     if not say:
-        return Reply(say="", should_speak=False, reason=reason or "empty")
+        # Drawing without speaking is legitimate (silent callout).
+        return Reply(say="", should_speak=False, reason=reason or "empty", draw=draw)
 
     say = enforce_identity(
         say, is_question=is_identity_question, ai_name=ai_name
     )
     # The identity prefix can push a long sentence over the word cap.
     say = cap_words(say, 20) if is_identity_question else cap_words(say, 15)
-    return Reply(say=say, should_speak=should, reason=reason)
+    return Reply(say=say, should_speak=should, reason=reason, draw=draw)

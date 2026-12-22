@@ -13,6 +13,7 @@ from vat.audio.devices import DeviceError
 from vat.audio.echo_guard import EchoGuard
 from vat.config import AppConfig, load_config
 from vat import paths
+from vat.draw.commands import describe
 from vat.pipeline.brain import TurnContext, load_persona
 from vat.pipeline.gate import Gate
 from vat.pipeline.orchestrator import Orchestrator
@@ -51,12 +52,13 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
     import numpy as np
 
     from vat.audio.capture import LoopbackCapture, MicCapture, to_mono16k
-    from vat.audio.devices import find_cable_input, list_output_devices, require_cable
+    from vat.audio.devices import find_cable_input, list_output_devices
     from vat.audio.echo_guard import EchoGuard
-    from vat.audio.mixer import CableOutput, Mixer
+    from vat.audio.mixer import CableOutput, Mixer, SpeakerOutput
     from vat.audio.player import VoicePlayer, resample_to
     from vat.audio.runtime import BargeIn, TTSWorker, to_pcm16, voice_over_may
     from vat.audio.vad import Segmenter, bandpass, frame_energy
+    from vat.draw.overlay import OverlayController
 
     providers = build_provider(cfg)
     status = providers.check()
@@ -103,14 +105,37 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
     loopback = LoopbackCapture(cfg.audio)
     mic = MicCapture(cfg.audio)
     echo = EchoGuard()
+    loop_echo = EchoGuard(tail_ms=700)  # Bluetooth headsets lag more than wired
     outputs = list_output_devices()
-    cable_device = (
-        cfg.audio.cable_device
-        or find_cable_input(outputs)
-        or require_cable(outputs)
-    )
+    mode = (cfg.audio.output_mode or "auto").strip().lower()
+    if mode not in ("auto", "cable", "speakers"):
+        mode = "auto"
+    cable_device = cfg.audio.cable_device or find_cable_input(outputs)
+    cable_mode = mode == "cable" or (mode == "auto" and bool(cable_device))
     sample_rate = cfg.audio.sample_rate
-    out = CableOutput(cable_device, sample_rate=sample_rate)
+    if cable_mode:
+        if not cable_device:
+            # Explicit cable mode with nothing configured: explain how to install it.
+            from vat.audio.devices import require_cable
+
+            cable_device = require_cable(outputs)
+        out = CableOutput(cable_device, sample_rate=sample_rate)
+        state.audio_status = "cable"
+    else:
+        # Quán net / máy không có VB-Cable: May nói vào tai nghe của bạn,
+        # mic thật vẫn do Valorant dùng trực tiếp.
+        out = SpeakerOutput("", sample_rate=sample_rate)
+        state.audio_status = "speakers"
+
+    overlay = OverlayController(
+        enabled=cfg.draw.enabled,
+        font_size=cfg.draw.font_size,
+        x=cfg.draw.x,
+        y=cfg.draw.y,
+        on_status=lambda text: setattr(state, "overlay_status", text),
+    )
+    if cfg.draw.enabled:
+        overlay.start()
 
     loopback.start()
     mic.start()
@@ -121,7 +146,7 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
     mixer = Mixer(sample_rate=sample_rate)
     block, stt_block, block_s = block_sizes(sample_rate)
     player = VoicePlayer(sample_rate=sample_rate, block=block)
-    state.audio_status = "ok"
+    state.audio_status = "cable" if cable_mode else "speakers"
 
     worker = TTSWorker(tts, player, on_failed=report_error)
     worker.start()
@@ -138,6 +163,13 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
                 "text": text,
                 "note": note,
             }
+        )
+
+    if not cable_mode:
+        note(
+            "info",
+            "Chế độ tai nghe (quán net): May nói vào tai bạn, đồng đội KHÔNG nghe. "
+            "Muốn May nói vào voice chat cần VB-Cable + quyền admin.",
         )
 
     def speak(text: str) -> None:
@@ -172,14 +204,21 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
             del history[:-6]
             usage = getattr(providers, "last_usage", {}) or {}
             cost.add(estimate_cost(usage, cfg.api.price_in_per_1m, cfg.api.price_out_per_1m))
+        if result.draw:
+            overlay.apply(result.draw)
+            note("draw", describe(list(result.draw)))
 
-    helper = _spawn_watchdog(state.config, cable_device=cable_device) if cfg.watchdog else None
+    helper = _spawn_watchdog(state.config, cable_device=cable_device) if cfg.watchdog and cable_mode else None
     next_tick = time.monotonic()
 
     try:
         while not stop.is_set():
             mixer.set_bypass(state.bypass)
-            _apply_live_config(state, tts, orchestrator, provider=providers)
+            _apply_live_config(state, tts, orchestrator, provider=providers, overlay=overlay)
+
+            if state.draw_clear_pending:
+                state.draw_clear_pending = False
+                overlay.clear()
 
             if state.intro_pending and not cost.over_budget():
                 state.intro_pending = False
@@ -211,17 +250,25 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
             # Barge-in: a human (mic or teammate through the game) talks over
             # May for >= 0.3 s → stop her immediately.
             ai_speaking = player.active
+            loop_energy = frame_energy(loop_pcm)
+            if not cable_mode and (ai_speaking or loop_echo.is_echo(now)):
+                # In speaker mode the loopback also carries May's own voice.
+                loop_energy = 0.0
             voice = ai_speaking and voice_over_may(
                 mic_energy=frame_energy(mic_pcm),
-                loop_energy=frame_energy(loop_pcm),
+                loop_energy=loop_energy,
                 echo_active=echo.is_echo(now),
                 floor=cfg.gate.energy_floor,
+                speaker_mode=not cable_mode,
             )
             if barge.push(speaking=ai_speaking, voice=voice, dt=block_s):
                 worker.cancel()
 
-            # Teammates come through loopback, which never carries May's own voice.
+            # Teammates come through loopback. In cable mode it never carries
+            # May's voice; in speaker mode it does, so skip while she talks.
             for utterance in seg_loop.push(loop_pcm):
+                if not cable_mode and (player.active or loop_echo.is_echo(time.monotonic())):
+                    continue
                 send_to_stt(utterance, "loopback")
 
             # The mic does carry May's echo, so skip it while the echo window is open.
@@ -229,13 +276,20 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
                 if not echo.is_echo(time.monotonic()):
                     send_to_stt(utterance, "mic")
 
-            report_cable_failure(state, out)
+            if cable_mode:
+                report_cable_failure(state, out)
 
             voice_chunk = player.next_chunk(block)
             if voice_chunk is not None:
                 echo.note_tts(block_s, time.monotonic())
-            mic_out = resample_to(mic_pcm, 16000, sample_rate)
-            out.write(mixer.mix(mic_out, voice_chunk))
+                if not cable_mode:
+                    loop_echo.note_tts(block_s, time.monotonic())
+            if cable_mode:
+                mic_out = resample_to(mic_pcm, 16000, sample_rate)
+                out.write(mixer.mix(mic_out, voice_chunk))
+            elif voice_chunk is not None and not state.bypass:
+                # Never write the mic here: it would loop through the speakers.
+                out.write(voice_chunk)
 
             next_tick += block_s
             delay = next_tick - time.monotonic()
@@ -248,15 +302,20 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
     finally:
         mixer.set_bypass(True)
         worker.stop()
+        overlay.stop()
         loopback.stop()
         mic.stop()
         out.stop()
         _stop_watchdog(helper)
 
 
-def _apply_live_config(state: AppState, tts, orchestrator, provider=None) -> None:
+def _apply_live_config(state: AppState, tts, orchestrator, provider=None, overlay=None) -> None:
     """Dashboard edits take effect without restarting the app."""
     live = state.config
+    if overlay is not None and not getattr(overlay, "failed", False):
+        want = bool(live.draw.enabled)
+        if want != overlay.enabled:
+            overlay.set_enabled(want)
     if tts is not None and tts.voice != live.api.tts_voice:
         tts.voice = live.api.tts_voice
     if state.cost.budget_usd != live.api.budget_usd:
@@ -361,6 +420,7 @@ def run_offline(
     *,
     state: AppState | None = None,
     orchestrator: Orchestrator | None = None,
+    overlay=None,
 ) -> None:  # pragma: no cover
     """Chế độ gõ chữ: chạy được mọi nơi, không cần âm thanh. Dùng để thử pipeline.
 
@@ -393,7 +453,11 @@ def run_offline(
         if state is None:
             return False
         _apply_live_config(
-            state, None, orchestrator, provider=getattr(orchestrator, "provider", None)
+            state,
+            None,
+            orchestrator,
+            provider=getattr(orchestrator, "provider", None),
+            overlay=overlay,
         )
         if not state.cost.over_budget():
             return False
@@ -407,6 +471,10 @@ def run_offline(
 
     while not stop.is_set():
         over = sync_and_check_budget()
+        if state is not None and state.draw_clear_pending:
+            state.draw_clear_pending = False
+            if overlay is not None:
+                overlay.clear()
         if state is not None and state.forced_says and not over:
             topic = state.forced_says.pop(0)
             reply = orchestrator.handle(
@@ -414,6 +482,8 @@ def run_offline(
             )
             if reply.say:
                 print(f"May: {reply.say}")
+            if reply.draw and overlay is not None:
+                overlay.apply(reply.draw)
             continue
         try:
             text = input("> ").strip()
@@ -429,6 +499,9 @@ def run_offline(
         result = orchestrator.handle(Transcript(text=text, source="typed"))
         if result.say:
             print(f"May: {result.say}")
+        if result.draw and overlay is not None:
+            overlay.apply(result.draw)
+            print(f"[vẽ: {describe(list(result.draw))}]")
         elif result.reason and result.decision in ("error", "suppressed"):
             print(f"[bỏ qua: {result.decision} — {result.reason}]")
         else:
@@ -472,7 +545,28 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--check", action="store_true", help="chỉ kiểm tra thiết bị/API rồi thoát")
     parser.add_argument("--no-ui", action="store_true", help="không mở dashboard")
     parser.add_argument("--offline", action="store_true", help="chế độ gõ chữ, không cần âm thanh")
+    parser.add_argument(
+        "--check-overlay",
+        action="store_true",
+        help="mở thử cửa sổ vẽ màn hình rồi thoát (không cần âm thanh/API)",
+    )
     args = parser.parse_args(argv)
+
+    if args.check_overlay:
+        from vat.draw.model import Line
+        from vat.draw.overlay import TkOverlay
+
+        try:
+            window = TkOverlay()
+            window.show([Line(text="Bom 0:40", kind="timer")])
+            window.root.update()
+            window.root.after(80, window.close)
+            window.mainloop()
+        except Exception as exc:  # noqa: BLE001 - tell the user what is missing
+            print(f"Không mở được overlay: {exc}", file=sys.stderr)
+            return 2
+        print("Overlay OK — Tkinter và cửa sổ trong suốt hoạt động.")
+        return 0
 
     cfg = load_config(Path(args.config) if args.config else None)
     log_path = paths.logs_path(f"session-{time.strftime('%Y%m%d')}.jsonl")
@@ -584,9 +678,21 @@ def _run_offline_mode(cfg: AppConfig, args) -> int:  # pragma: no cover
         ai_name=ai_name,
         context_provider=context_provider,
     )
+    from vat.draw.overlay import OverlayController
+
+    overlay = OverlayController(
+        enabled=cfg.draw.enabled,
+        font_size=cfg.draw.font_size,
+        x=cfg.draw.x,
+        y=cfg.draw.y,
+        on_status=lambda text: setattr(state, "overlay_status", text),
+    )
+    if cfg.draw.enabled:
+        overlay.start()
     try:
-        run_offline(cfg, stop, state=state, orchestrator=orchestrator)
+        run_offline(cfg, stop, state=state, orchestrator=orchestrator, overlay=overlay)
     finally:
+        overlay.stop()
         stop.set()
     return 0
 

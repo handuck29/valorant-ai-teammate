@@ -22,3 +22,4 @@ class Reply:
     say: str
     should_speak: bool = True
     reason: str = ""
+    draw: tuple = ()  # DrawAction list to put on screen (validated)

@@ -128,11 +128,22 @@ def main(argv: list[str] | None = None) -> int:
         _line(True, f"Thấy {len(inputs)} thiết bị vào, {len(outputs)} thiết bị ra")
         cable_in = find_cable_input(outputs) or find_cable_input(inputs)
         cable_out = find_cable_output(inputs) or find_cable_output(outputs)
-        all_ok &= bool(cable_in) and bool(cable_out)
-        _line(bool(cable_in), f"CABLE Input: {cable_in or 'KHÔNG THẤY — cài VB-Audio Virtual Cable'}")
-        _line(bool(cable_out), f"CABLE Output: {cable_out or 'KHÔNG THẤY — cài VB-Audio Virtual Cable'}")
-        if not cable_in or not cable_out:
-            print("   Tải tại https://vb-audio.com/Cable/ , cài, khởi động lại máy.")
+        cable_ok = bool(cable_in) and bool(cable_out)
+        mode = (cfg.audio.output_mode or "auto").strip().lower()
+        if cable_ok:
+            _line(True, f"CABLE Input: {cable_in}")
+            _line(True, f"CABLE Output: {cable_out}")
+        elif mode == "cable":
+            all_ok = False
+            _line(False, f"CABLE Input: {cable_in or 'KHÔNG THẤY — cài VB-Audio Virtual Cable'}")
+            _line(False, f"CABLE Output: {cable_out or 'KHÔNG THẤY — cài VB-Audio Virtual Cable'}")
+            print("   Tải tại https://vb-audio.com/Cable/ , cài (cần quyền admin), khởi động lại máy.")
+        else:
+            _line(
+                True,
+                "Chưa có VB-Cable — sẽ chạy chế độ tai nghe (quán net): May nói vào tai bạn, "
+                "đồng đội KHÔNG nghe. Muốn May nói vào voice chat: cài VB-Cable (cần admin).",
+            )
         mic = [d for d in inputs if "cable" not in d.lower()]
         _line(bool(mic), f"Mic thật: {mic[0] if mic else 'không thấy — kiểm tra micro'}")
         all_ok &= bool(mic)

@@ -42,6 +42,8 @@ class AppState:
     provider_factory: object | None = None
     match: dict = field(default_factory=_fresh_match)
     last_error: str = ""
+    overlay_status: str = ""
+    draw_clear_pending: bool = False
 
     def note_error(self, message: str, *, source: str = "") -> None:
         """Show a failure on the dashboard instead of only in the log file."""
@@ -77,7 +79,7 @@ def _merge_into(target, values: dict) -> None:
 
 
 def _apply_config_update(cfg: AppConfig, payload: dict) -> None:
-    for section in ("api", "may", "audio", "gate", "ui"):
+    for section in ("api", "may", "audio", "gate", "ui", "draw"):
         values = payload.get(section)
         if not isinstance(values, dict):
             continue
@@ -164,6 +166,10 @@ def create_app(state: AppState) -> Starlette:
         state.bypass = bool(body.get("bypass", True))
         return JSONResponse({"bypass": state.bypass})
 
+    async def post_draw_clear(_request: Request) -> JSONResponse:
+        state.draw_clear_pending = True
+        return JSONResponse({"ok": True})
+
     async def get_context(_request: Request) -> JSONResponse:
         return JSONResponse(dict(state.match))
 
@@ -224,6 +230,8 @@ def create_app(state: AppState) -> Starlette:
                 "budget_usd": state.cost.budget_usd,
                 "engine": state.engine,
                 "audio": state.audio_status,
+                "overlay": state.overlay_status,
+                "draw_enabled": bool(state.config.draw.enabled),
                 "lan_token_required": state.config.ui.allow_lan,
                 "last_error": state.last_error,
             }
@@ -236,6 +244,7 @@ def create_app(state: AppState) -> Starlette:
         Route("/api/mute", post_mute, methods=["POST"]),
         Route("/api/say", post_say, methods=["POST"]),
         Route("/api/bypass", post_bypass, methods=["POST"]),
+        Route("/api/draw/clear", post_draw_clear, methods=["POST"]),
         Route("/api/context", get_context, methods=["GET"]),
         Route("/api/context", post_context, methods=["POST"]),
         Route("/api/round", post_round, methods=["POST"]),
