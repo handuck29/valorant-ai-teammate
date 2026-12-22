@@ -11,7 +11,12 @@ May **luôn tự nhận mình là AI**.
 - [VB-Audio Virtual Cable](https://vb-audio.com/Cable/) (miễn phí) — tạo mic ảo cho May nói.
 - Một API tương thích OpenAI (OpenAI, OpenRouter, Groq, proxy nội bộ…): chỉ cần **Base URL + API key**.
 
-## Cài đặt (5 bước)
+## Tải bản .exe (nhanh nhất, không cần cài Python)
+
+Vào mục **Releases** của repo → tải `MayValorant.exe` → chép vào một thư mục riêng (vd `D:\May`) → nhấp đúp.
+Hướng dẫn từng bước: **[HUONG-DAN.md](HUONG-DAN.md)**.
+
+## Cài đặt từ mã nguồn (5 bước)
 
 ```powershell
 git clone <repo> valorant-ai-teammate

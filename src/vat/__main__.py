@@ -435,7 +435,28 @@ def run_offline(
             print(f"[bỏ qua: {result.decision}]")
 
 
+def ensure_utf8_console() -> bool:
+    """Force UTF-8 on stdout/stderr so Vietnamese does not crash the app.
+
+    A Windows console defaults to the ANSI code page (cp1252 on non-Vietnamese
+    Windows). Printing "May — đồng đội" then raises UnicodeEncodeError and, in
+    a one-file exe, kills the process before anything starts.
+    """
+    utf8 = "utf-8"
+    for name in ("stdout", "stderr"):
+        stream = getattr(sys, name, None)
+        if stream is None:
+            continue
+        try:
+            stream.reconfigure(encoding=utf8, errors="backslashreplace")
+        except Exception:
+            # In-memory streams (capture, tests) have no encoding to change.
+            pass
+    return True
+
+
 def main(argv: list[str] | None = None) -> int:
+    ensure_utf8_console()
     argv = list(sys.argv[1:] if argv is None else argv)
 
     # The one-file exe re-launches itself for the watchdog; handle that before
