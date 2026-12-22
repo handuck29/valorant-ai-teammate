@@ -23,7 +23,7 @@ from vat.pipeline.tts import TTSEngine, pick_engines
 from vat.providers.base import Provider, ProviderError
 from vat.providers.openai_compat import OpenAICompatProvider
 from vat.types import Transcript
-from vat.ui.server import AppState, create_app
+from vat.ui.server import AppState, create_app, ensure_control
 from vat.util import logging as vat_logging
 
 log = logging.getLogger("vat")
@@ -108,6 +108,7 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
         ai_name=ai_name,
         context_provider=context_provider,
         config_provider=lambda: state.config,
+        control=ensure_control(state),
     )
 
     loopback = LoopbackCapture(cfg.audio)
@@ -216,6 +217,10 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
 
     def speak(text: str) -> None:
         worker.submit(text)
+
+    # Voice control commands finish asynchronously in ControlService; their
+    # reply is spoken through the same TTS worker.
+    state.say_sink = speak
 
     def send_to_stt(utterance: np.ndarray, source: str) -> None:
         # Never block the audio path on budget: the mic keeps flowing to the
@@ -492,6 +497,9 @@ def run_offline(
     When the dashboard is up (`state` given) the loop must share its Session and
     Gate so mute / ép nói / Bắt đầu trận / sửa config on the page take effect.
     """
+    control = ensure_control(state) if state is not None else None
+    if state is not None and state.say_sink is None:
+        state.say_sink = lambda text: print(f"May: {text}")
     if orchestrator is None:
         providers = build_provider(cfg)
         status = providers.check()
@@ -511,7 +519,10 @@ def run_offline(
                 teammates=cfg.may.teammates,
             ),
             config_provider=lambda: state.config if state is not None else cfg,
+            control=control,
         )
+    elif control is not None and getattr(orchestrator, "control", None) is None:
+        orchestrator.control = control
     print("Gõ câu như đồng đội nói (vd 'ê may vào A đi'). 'exit' để thoát.")
 
     def sync_and_check_budget() -> bool:
@@ -710,7 +721,9 @@ def main(argv: list[str] | None = None) -> int:
         config_path=Path(args.config) if args.config else None,
         cost=CostMeter(budget_usd=cfg.api.budget_usd),
         provider_factory=lambda c: build_provider(c).check(),
+        control_audit_path=paths.logs_path("control.jsonl"),
     )
+    ensure_control(state)
 
     stop = threading.Event()
     ui_thread = None
@@ -743,6 +756,8 @@ def main(argv: list[str] | None = None) -> int:
         return 3
     finally:
         stop.set()
+        if state.control is not None:
+            state.control.shutdown()
     return 0
 
 
@@ -757,7 +772,9 @@ def _run_offline_mode(cfg: AppConfig, args) -> int:  # pragma: no cover
         config_path=Path(args.config) if args.config else None,
         cost=CostMeter(budget_usd=cfg.api.budget_usd),
         provider_factory=lambda c: build_provider(c).check(),
+        control_audit_path=paths.logs_path("control.jsonl"),
     )
+    control = ensure_control(state)
     stop = _t.Event()
     if not args.no_ui:
         import uvicorn
@@ -801,6 +818,7 @@ def _run_offline_mode(cfg: AppConfig, args) -> int:  # pragma: no cover
         ai_name=ai_name,
         context_provider=context_provider,
         config_provider=lambda: state.config,
+        control=control,
     )
     from vat.draw.overlay import OverlayController
 
@@ -818,6 +836,7 @@ def _run_offline_mode(cfg: AppConfig, args) -> int:  # pragma: no cover
     finally:
         overlay.stop()
         stop.set()
+        control.shutdown()
     return 0
 
 

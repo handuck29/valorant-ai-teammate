@@ -58,6 +58,17 @@ font_size = 26
 x = -1                            # -1 = tự canh giữa
 y = -1                            # -1 = gần mép trên
 
+[control]
+# Quyền điều khiển máy KHÔNG lưu ở đây: mỗi lần mở app đều TẮT, bật bằng công tắc
+# trong dashboard và tự tắt sau session_minutes phút.
+session_minutes = 15.0            # 1..120 phút
+max_steps = 6                     # tối đa thao tác mỗi lệnh (1..12)
+step_delay_ms = 250               # nghỉ giữa các thao tác (0..2000)
+allow_voice = true                # cho lệnh điều khiển bằng giọng nói khi quyền đang bật
+block_in_valorant = true          # chặn phím/chuột khi VALORANT đang foreground
+agent_url = "http://127.0.0.1:8790"  # PC Agent nhận đồng bộ quyền (rỗng = không đồng bộ)
+agent_token_file = "agent_token.txt"
+
 [ui]
 host = "127.0.0.1"
 port = 8787

@@ -8,7 +8,7 @@ import socket
 import sys
 from pathlib import Path
 
-AGENT_VERSION = "1.0.0"
+AGENT_VERSION = "1.1.0"
 
 
 def _lan_ip() -> str:
@@ -37,6 +37,12 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="cho phép 'python -c' (nguy hiểm, chỉ bật khi thật sự cần)",
     )
+    parser.add_argument(
+        "--permission-minutes",
+        type=float,
+        default=15.0,
+        help="thời hạn quyền điều khiển khi bật (phút, 0.5..120)",
+    )
     args = parser.parse_args(argv)
 
     root = Path(args.root).expanduser().resolve()
@@ -51,11 +57,19 @@ def main(argv: list[str] | None = None) -> int:
     except OSError:
         token_file = None  # type: ignore[assignment]
 
+    from vat.control.permission import ControlPermission
     from vat.pc_agent.server import create_agent_app
     from vat.util import logging as vat_logging
 
     vat_logging.setup("INFO")
-    app = create_agent_app(root, token, allow_code=args.allow_code)
+    try:
+        minutes = max(0.5, min(120.0, float(args.permission_minutes)))
+    except (TypeError, ValueError):
+        minutes = 15.0
+    permission = ControlPermission(default_ttl_s=minutes * 60.0)
+    app = create_agent_app(
+        root, token, allow_code=args.allow_code, permission=permission
+    )
 
     host_shown = "127.0.0.1" if args.host in ("0.0.0.0", "") else args.host
     print("=" * 62)
@@ -67,8 +81,10 @@ def main(argv: list[str] | None = None) -> int:
     print(f" Token   : {token}")
     if token_file:
         print(f" Đã lưu  : {token_file}")
+    print(f" Quyền điều khiển: TẮT (tự tắt sau {minutes:g} phút khi bật)")
     print("=" * 62)
     print(" Giữ cửa sổ này mở. Ctrl+C để tắt.")
+    print(" Bật quyền: dashboard May hoặc 'python scripts/pc_ctl.py permission on'.")
     print()
 
     import uvicorn

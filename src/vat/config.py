@@ -107,6 +107,23 @@ class DrawConfig:
 
 
 @dataclass
+class ControlConfig:
+    """Cấu hình cho phép May điều khiển máy.
+
+    Quyền bật/tắt KHÔNG nằm trong config.toml — nó chỉ sống trong RAM và luôn
+    bắt đầu ở trạng thái tắt mỗi lần mở app. Ở đây chỉ là các giới hạn.
+    """
+
+    session_minutes: float = 15.0  # tự tắt sau bao nhiêu phút
+    max_steps: int = 6  # tối đa thao tác mỗi lệnh
+    step_delay_ms: int = 250  # nghỉ giữa các thao tác
+    allow_voice: bool = True  # cho phép lệnh điều khiển bằng giọng nói khi quyền đang bật
+    block_in_valorant: bool = True  # không gửi phím/chuột khi VALORANT foreground
+    agent_url: str = "http://127.0.0.1:8790"  # PC Agent để đồng bộ quyền (rỗng = tắt)
+    agent_token_file: str = "agent_token.txt"
+
+
+@dataclass
 class AppConfig:
     api: ApiConfig = field(default_factory=ApiConfig)
     may: MayConfig = field(default_factory=MayConfig)
@@ -116,6 +133,7 @@ class AppConfig:
     gate: GateConfig = field(default_factory=GateConfig)
     ui: UiConfig = field(default_factory=UiConfig)
     draw: DrawConfig = field(default_factory=DrawConfig)
+    control: ControlConfig = field(default_factory=ControlConfig)
     watchdog: bool = True
 
 
@@ -193,6 +211,16 @@ def normalize_config(cfg: AppConfig) -> AppConfig:
     vision.jpeg_quality = _int_in(vision.jpeg_quality, 30, 95, 80)
     vision.cooldown_s = _float_in(vision.cooldown_s, 0.0, 120.0, 5.0)
     vision.max_per_match = _int_in(vision.max_per_match, 0, 500, 20)
+
+    control = cfg.control
+    control.session_minutes = _float_in(control.session_minutes, 1.0, 120.0, 15.0)
+    control.max_steps = _int_in(control.max_steps, 1, 12, 6)
+    control.step_delay_ms = _int_in(control.step_delay_ms, 0, 2000, 250)
+    control.allow_voice = _flag(control.allow_voice, True)
+    control.block_in_valorant = _flag(control.block_in_valorant, True)
+    url = str(control.agent_url or "").strip()[:200]
+    control.agent_url = url if url.startswith(("http://", "https://")) else ""
+    control.agent_token_file = str(control.agent_token_file or "").strip()[:200]
     return cfg
 
 
@@ -203,7 +231,17 @@ def load_config(path: Path | None = None) -> AppConfig:
     if target.exists():
         with target.open("rb") as fh:
             raw = tomllib.load(fh)
-        for section in ("api", "may", "audio", "ptt", "vision", "gate", "ui", "draw"):
+        for section in (
+            "api",
+            "may",
+            "audio",
+            "ptt",
+            "vision",
+            "gate",
+            "ui",
+            "draw",
+            "control",
+        ):
             values = raw.get(section)
             if isinstance(values, dict):
                 _apply_section(getattr(cfg, section), values)

@@ -196,4 +196,106 @@ def test_example_config_file_loads(monkeypatch):
     assert cfg.ptt == defaults.ptt
     assert cfg.vision == defaults.vision
     assert cfg.draw == defaults.draw
+    assert cfg.control == defaults.control
     assert cfg.watchdog == defaults.watchdog
+
+
+def test_v040_control_defaults_and_no_enabled_flag(tmp_path: Path):
+    cfg = load_config(tmp_path / "missing.toml")
+    c = cfg.control
+    assert c.session_minutes == 15.0
+    assert c.max_steps == 6
+    assert c.step_delay_ms == 250
+    assert c.allow_voice is True
+    assert c.block_in_valorant is True
+    assert c.agent_url == "http://127.0.0.1:8790"
+    assert c.agent_token_file == "agent_token.txt"
+    assert not hasattr(c, "enabled")
+
+
+def test_v040_control_roundtrip_writes_no_enabled(tmp_path: Path):
+    import tomllib
+
+    cfg = load_config(tmp_path / "missing.toml")
+    cfg.control.session_minutes = 30.0
+    cfg.control.max_steps = 9
+    cfg.control.step_delay_ms = 100
+    cfg.control.allow_voice = False
+    cfg.control.block_in_valorant = False
+    cfg.control.agent_url = "http://192.168.1.20:8790"
+    cfg.control.agent_token_file = "secret_token.txt"
+    path = save_config(cfg, tmp_path / "config.toml")
+    raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    assert "enabled" not in raw["control"]
+
+    again = load_config(path)
+    assert again.control.session_minutes == 30.0
+    assert again.control.max_steps == 9
+    assert again.control.step_delay_ms == 100
+    assert again.control.allow_voice is False
+    assert again.control.block_in_valorant is False
+    assert again.control.agent_url == "http://192.168.1.20:8790"
+    assert again.control.agent_token_file == "secret_token.txt"
+    assert not hasattr(again.control, "enabled")
+
+
+def test_v040_control_toml_loaded_and_clamped(tmp_path: Path):
+    path = tmp_path / "config.toml"
+    path.write_text(
+        """
+[control]
+enabled = true
+session_minutes = 999
+max_steps = 99
+step_delay_ms = -20
+allow_voice = "khong"
+block_in_valorant = 0
+agent_url = "file:///C:/Windows"
+agent_token_file = "  tok.txt  "
+""",
+        encoding="utf-8",
+    )
+    cfg = load_config(path)
+    assert cfg.control.session_minutes == 120.0
+    assert cfg.control.max_steps == 12
+    assert cfg.control.step_delay_ms == 0
+    assert cfg.control.allow_voice is True  # giá trị lạ → mặc định an toàn
+    assert cfg.control.block_in_valorant is True
+    assert cfg.control.agent_url == ""
+    assert cfg.control.agent_token_file == "tok.txt"
+    # Cờ enabled trong file bị bỏ qua hoàn toàn.
+    assert not hasattr(cfg.control, "enabled")
+    assert cfg.control.session_minutes != 0
+
+
+def test_v040_control_toml_lower_bounds_and_bad_numbers(tmp_path: Path):
+    path = tmp_path / "config.toml"
+    path.write_text(
+        """
+[control]
+session_minutes = -5
+max_steps = 0
+step_delay_ms = 99999
+agent_url = "javascript:alert(1)"
+""",
+        encoding="utf-8",
+    )
+    cfg = load_config(path)
+    assert cfg.control.session_minutes == 1.0
+    assert cfg.control.max_steps == 1
+    assert cfg.control.step_delay_ms == 2000
+    assert cfg.control.agent_url == ""
+
+    path.write_text(
+        """
+[control]
+session_minutes = "lâu"
+max_steps = "nhiều"
+step_delay_ms = "chậm"
+""",
+        encoding="utf-8",
+    )
+    cfg = load_config(path)
+    assert cfg.control.session_minutes == 15.0
+    assert cfg.control.max_steps == 6
+    assert cfg.control.step_delay_ms == 250

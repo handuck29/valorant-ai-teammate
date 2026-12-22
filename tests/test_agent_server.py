@@ -4,13 +4,20 @@ import time
 import pytest
 from starlette.testclient import TestClient
 
+from vat.control.permission import ControlPermission
 from vat.pc_agent.server import create_agent_app
+
+
+def _enabled_permission() -> ControlPermission:
+    permission = ControlPermission()
+    permission.set(True, reason="test")
+    return permission
 
 
 @pytest.fixture
 def agent(tmp_path):
     (tmp_path / "hello.txt").write_text("xin chào", encoding="utf-8")
-    app = create_agent_app(tmp_path, "tok-123")
+    app = create_agent_app(tmp_path, "tok-123", permission=_enabled_permission())
     return TestClient(app), tmp_path
 
 
@@ -175,3 +182,58 @@ def test_index_page_lists_no_token(agent):
     # Index is behind auth too (only /health is public); with header it works.
     r = client.get("/", headers=HEADERS)
     assert r.status_code == 200 and "PC Agent" in r.text
+
+
+def test_default_permission_is_off_and_blocks_mutations(tmp_path):
+    (tmp_path / "hello.txt").write_text("xin chào", encoding="utf-8")
+    client = TestClient(create_agent_app(tmp_path, "tok-123"))
+    status = client.get("/api/status", headers=HEADERS).json()
+    assert status["control"]["enabled"] is False
+    assert client.get("/api/permission", headers=HEADERS).json()["control"]["enabled"] is False
+
+    blocked = [
+        ("/api/write", {"path": "new.txt", "content": "x"}),
+        ("/api/patch", {"path": "hello.txt", "old": "xin", "new": "chào"}),
+        ("/api/delete", {"path": "hello.txt"}),
+        ("/api/run", {"argv": [sys.executable, "-V"], "timeout_s": 10}),
+        ("/api/start", {"argv": [sys.executable, "-c", "print(1)"], "name": "x"}),
+    ]
+    for path, body in blocked:
+        r = client.post(path, headers=HEADERS, json=body)
+        assert r.status_code == 403, path
+        assert r.json()["ok"] is False
+    # Read-only endpoints stay available with the token while permission is off.
+    assert client.get("/api/ls", headers=HEADERS).status_code == 200
+    assert client.get("/api/read", headers=HEADERS, params={"path": "hello.txt"}).status_code == 200
+    # Stopping is always allowed (it is a safety action).
+    assert client.post("/api/stop", headers=HEADERS, json={"name": "x"}).status_code == 200
+    assert not (tmp_path / "new.txt").exists()
+
+
+def test_permission_endpoint_turns_mutation_gate_on_and_off(tmp_path):
+    client = TestClient(create_agent_app(tmp_path, "tok-123"))
+    assert client.post("/api/permission", json={"enabled": True}).status_code == 401
+    assert client.get("/api/permission").status_code == 401
+    assert client.post("/api/permission", headers=HEADERS, json={"enabled": "yes"}).status_code == 400
+
+    on = client.post("/api/permission", headers=HEADERS, json={"enabled": True, "ttl_s": 60}).json()
+    assert on["ok"] is True and on["control"]["enabled"] is True
+    assert 0 < on["control"]["remaining_s"] <= 60
+    r = client.post("/api/write", headers=HEADERS, json={"path": "a.txt", "content": "ok"})
+    assert r.status_code == 200 and (tmp_path / "a.txt").read_text() == "ok"
+
+    off = client.post("/api/permission", headers=HEADERS, json={"enabled": False}).json()
+    assert off["control"]["enabled"] is False
+    assert client.post("/api/write", headers=HEADERS, json={"path": "b.txt", "content": "no"}).status_code == 403
+    assert not (tmp_path / "b.txt").exists()
+
+
+def test_permission_expires_on_the_agent_too(tmp_path):
+    permission = ControlPermission(default_ttl_s=60.0)
+    client = TestClient(create_agent_app(tmp_path, "tok-123", permission=permission))
+    permission.set(True, ttl_s=30.0)
+    # Simulate expiry by moving the agent's snapshot past its deadline.
+    permission._clock = lambda: 10**9
+    assert client.post("/api/run", headers=HEADERS, json={"argv": [sys.executable, "-V"]}).status_code == 403
+    body = client.get("/api/status", headers=HEADERS).json()
+    assert body["control"]["enabled"] is False

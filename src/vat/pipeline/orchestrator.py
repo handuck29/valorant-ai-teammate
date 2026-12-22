@@ -5,9 +5,10 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass, replace
-from typing import Callable
+from typing import TYPE_CHECKING, Callable
 
 from vat.config import AppConfig
+from vat.control.intent import detect_control_intent
 from vat.pipeline.brain import (
     TurnContext,
     build_messages,
@@ -33,6 +34,9 @@ from vat.vision.replies import (
     VISION_LIMIT_REPLY,
     VISION_UNCLEAR_REPLY,
 )
+
+if TYPE_CHECKING:
+    from vat.control.service import ControlService
 
 log = logging.getLogger(__name__)
 
@@ -61,6 +65,7 @@ class Orchestrator:
         config_provider: Callable[[], AppConfig] | None = None,
         capture: Callable[..., object] | None = None,
         vision_limiter: VisionLimiter | None = None,
+        control: "ControlService | None" = None,
     ) -> None:
         self.gate = gate
         self.session = session
@@ -76,6 +81,7 @@ class Orchestrator:
         self.config_provider = config_provider
         self._capture = capture
         self.vision_limiter = vision_limiter or VisionLimiter()
+        self.control = control
 
     def _clear_usage(self) -> None:
         """A canned reply must not be billed with the previous turn's tokens."""
@@ -100,6 +106,16 @@ class Orchestrator:
         if self.dedupe.is_duplicate(heard, transcript.source, now):
             return TurnResult(None, "duplicate", heard, gate_result.reason)
 
+        # Emergency stop always works: even when muted/in cooldown, and without
+        # waiting for the LLM. It only tightens safety (releases input, turns the
+        # machine-control permission off).
+        if self.control is not None:
+            intent = detect_control_intent(heard)
+            if intent is not None and intent.kind == "stop":
+                reply = self.control.handle_voice(heard, gate=self.gate)
+                if reply is not None:
+                    return TurnResult(reply.say or None, "control", heard, "stop")
+
         decision = self.session.decide(now)
         if decision is not Decision.SPEAK:
             return TurnResult(None, decision.value, heard, gate_result.reason)
@@ -115,6 +131,15 @@ class Orchestrator:
         relay = detect_relay_command(heard)
         if relay is not None:
             return self._handle_relay(relay, ctx, heard, now)
+
+        if self.control is not None:
+            control_reply = self.control.handle_voice(heard, gate=self.gate)
+            if control_reply is not None:
+                if control_reply.say:
+                    self.session.note_spoken(now)
+                    return TurnResult(control_reply.say, "control", heard, "control")
+                self.session.note_spoken(now)
+                return TurnResult(None, "control", heard, "started")
 
         screen = detect_screen_intent(heard)
         if screen is not None:

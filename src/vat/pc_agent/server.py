@@ -22,13 +22,25 @@ from starlette.responses import HTMLResponse, JSONResponse
 from starlette.routing import Route
 
 from vat import __version__
+from vat.control.permission import ControlPermission
 from vat.pc_agent import files as file_ops
 from vat.pc_agent.executor import ProcessManager, run_command, which_python
 from vat.pc_agent.security import UnsafeRequest, resolve_within, token_ok
 
 log = logging.getLogger("vat.agent")
 
-AGENT_VERSION = "1.0.0"
+AGENT_VERSION = "1.1.0"
+
+# Các endpoint thay đổi máy (ghi/xoá/sửa file, chạy lệnh, bật app). Chỉ đọc
+# (ls/read/status/logs) và dừng (stop/shutdown) vẫn dùng được khi quyền tắt —
+# dừng là hành động an toàn, không bao giờ bị chặn.
+GATED_PATHS = {
+    "/api/write",
+    "/api/patch",
+    "/api/delete",
+    "/api/run",
+    "/api/start",
+}
 
 
 def _err(message: str, status: int = 400) -> JSONResponse:
@@ -36,7 +48,7 @@ def _err(message: str, status: int = 400) -> JSONResponse:
 
 
 class AgentAuth(BaseHTTPMiddleware):
-    """Mọi request (trừ /health) phải kèm token."""
+    """Mọi request (trừ /health) phải kèm token; thao tác ghi cần quyền bật."""
 
     async def dispatch(self, request: Request, call_next):
         state = request.app.state.agent
@@ -45,12 +57,29 @@ class AgentAuth(BaseHTTPMiddleware):
         supplied = request.headers.get("x-agent-token", "")
         if not token_ok(supplied, state["token"]):
             return _err("Sai hoặc thiếu token agent", 401)
+        if (
+            request.method == "POST"
+            and request.url.path in GATED_PATHS
+            and not state["permission"].snapshot().enabled
+        ):
+            return _err(
+                "Quyền điều khiển máy đang tắt. Bật trong dashboard May "
+                "(hoặc 'pc_ctl.py permission on') trước khi thao tác.",
+                403,
+            )
         return await call_next(request)
 
 
-def create_agent_app(root: Path, token: str, *, allow_code: bool = False) -> Starlette:
+def create_agent_app(
+    root: Path,
+    token: str,
+    *,
+    allow_code: bool = False,
+    permission: ControlPermission | None = None,
+) -> Starlette:
     root = Path(root).resolve()
     manager = ProcessManager(root)
+    permission = permission or ControlPermission()
 
     async def health(_request: Request) -> JSONResponse:
         return JSONResponse(
@@ -75,8 +104,32 @@ def create_agent_app(root: Path, token: str, *, allow_code: bool = False) -> Sta
                 "processes": manager.status(),
                 "has_config": (root / "config.toml").exists(),
                 "has_venv": (root / ".venv").exists(),
+                "control": permission.snapshot().to_dict(),
             }
         )
+
+    async def permission_api(request: Request) -> JSONResponse:
+        if request.method == "GET":
+            return JSONResponse({"ok": True, "control": permission.snapshot().to_dict()})
+        body = await _json(request)
+        enabled = body.get("enabled")
+        if not isinstance(enabled, bool):
+            return _err("Cần 'enabled' là true hoặc false")
+        ttl = body.get("ttl_s")
+        if ttl is not None:
+            if isinstance(ttl, bool) or not isinstance(ttl, (int, float)):
+                return _err("'ttl_s' phải là số giây")
+            if ttl != ttl or ttl <= 0:  # NaN / <= 0
+                return _err("'ttl_s' phải lớn hơn 0")
+        try:
+            snap = permission.set(
+                enabled,
+                reason="Bật qua token PC Agent" if enabled else "Tắt qua token PC Agent",
+                ttl_s=ttl,
+            )
+        except (TypeError, ValueError) as exc:
+            return _err(f"Giá trị không hợp lệ: {exc}")
+        return JSONResponse({"ok": True, "control": snap.to_dict()})
 
     async def ls(request: Request) -> JSONResponse:
         rel = request.query_params.get("path", ".")
@@ -177,6 +230,7 @@ def create_agent_app(root: Path, token: str, *, allow_code: bool = False) -> Sta
         Route("/", index),
         Route("/health", health),
         Route("/api/status", status),
+        Route("/api/permission", permission_api, methods=["GET", "POST"]),
         Route("/api/ls", ls),
         Route("/api/read", read),
         Route("/api/write", write, methods=["POST"]),
@@ -189,7 +243,12 @@ def create_agent_app(root: Path, token: str, *, allow_code: bool = False) -> Sta
         Route("/api/shutdown", shutdown, methods=["POST"]),
     ]
     app = Starlette(routes=routes, exception_handlers={UnsafeRequest: _on_unsafe})
-    app.state.agent = {"root": root, "token": token, "manager": manager}
+    app.state.agent = {
+        "root": root,
+        "token": token,
+        "manager": manager,
+        "permission": permission,
+    }
     app.add_middleware(AgentAuth)
     return app
 
@@ -216,6 +275,9 @@ pre{padding:12px;overflow:auto}h1{font-size:18px}.ok{color:#3ddc97}.warn{color:#
 <p class="ok">Agent sẵn sàng. Đây là cổng để trợ lý kết nối, chạy test và sửa code trên máy này.</p>
 <p>Mọi thao tác cần header <code>x-agent-token</code>. Xem token trong file <code>agent_token.txt</code>
 cạnh script chạy, hoặc trong console lúc khởi động.</p>
+<p class="warn">Quyền điều khiển máy mặc định TẮT. Bật trong dashboard May (công tắc “Cho May điều khiển máy”)
+hoặc bằng <code>pc_ctl.py permission on</code>; quyền tự tắt sau vài phút. Khi tắt vẫn xem được
+status/ls/read/logs và dừng được (stop/shutdown); ghi/xoá/sửa file, chạy lệnh và bật app cần quyền bật.</p>
 <pre>curl -H "x-agent-token: TOKEN" http://127.0.0.1:8790/health</pre>
 <p class="warn">Đóng cửa sổ console hoặc bấm Ctrl+C để tắt agent.</p>
 </body></html>

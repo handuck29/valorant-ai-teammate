@@ -6,6 +6,7 @@ import secrets
 import time
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
+from typing import Callable
 
 from starlette.applications import Starlette
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -14,6 +15,8 @@ from starlette.responses import HTMLResponse, JSONResponse
 from starlette.routing import Route
 
 from vat.config import AppConfig, normalize_config, save_config
+from vat.control.permission import ControlPermission
+from vat.control.service import ControlService, ControlUnavailable
 from vat.pipeline.gate import Gate
 from vat.pipeline.session import CostMeter, Session
 
@@ -44,6 +47,10 @@ class AppState:
     last_error: str = ""
     overlay_status: str = ""
     draw_clear_pending: bool = False
+    control: ControlService | None = None
+    control_provider_getter: Callable[[], object] | None = None
+    control_audit_path: Path | None = None
+    say_sink: Callable[[str], None] | None = None
 
     def note_error(self, message: str, *, source: str = "") -> None:
         """Show a failure on the dashboard instead of only in the log file."""
@@ -78,8 +85,72 @@ def _merge_into(target, values: dict) -> None:
             setattr(target, key, value)
 
 
+def _default_control_provider(state: AppState):
+    def get():
+        cfg = state.config
+        from vat.providers.openai_compat import OpenAICompatProvider
+
+        return OpenAICompatProvider(
+            cfg.api.base_url,
+            cfg.api.api_key,
+            chat_model=cfg.api.chat_model,
+            stt_model=cfg.api.stt_model,
+            tts_model=cfg.api.tts_model,
+            timeout_s=cfg.api.timeout_s,
+        )
+
+    return get
+
+
+def ensure_control(state: AppState) -> ControlService:
+    """Create the single server-side control service (permission starts OFF)."""
+    if state.control is not None:
+        return state.control
+
+    def on_event(kind: str, text: str, note: str) -> None:
+        if kind == "error":
+            state.note_error(text, source="control")
+            return
+        state.transcript.append(
+            {
+                "ts": time.strftime("%H:%M:%S"),
+                "kind": kind,
+                "source": "control",
+                "text": text,
+                "note": note,
+            }
+        )
+        del state.transcript[:-200]
+
+    def on_say(text: str) -> None:
+        sink = state.say_sink
+        if sink is not None:
+            sink(text)
+
+    state.control = ControlService(
+        permission=ControlPermission(),
+        config_provider=lambda: state.config,
+        provider_getter=state.control_provider_getter or _default_control_provider(state),
+        on_event=on_event,
+        on_say=on_say,
+        audit_path=state.control_audit_path,
+    )
+    return state.control
+
+
+def _control_limits(cfg: AppConfig) -> dict:
+    c = cfg.control
+    return {
+        "session_minutes": c.session_minutes,
+        "max_steps": c.max_steps,
+        "step_delay_ms": c.step_delay_ms,
+        "allow_voice": c.allow_voice,
+        "block_in_valorant": c.block_in_valorant,
+    }
+
+
 def _apply_config_update(cfg: AppConfig, payload: dict) -> None:
-    for section in ("api", "may", "audio", "ptt", "vision", "gate", "ui", "draw"):
+    for section in ("api", "may", "audio", "ptt", "vision", "gate", "ui", "draw", "control"):
         values = payload.get(section)
         if not isinstance(values, dict):
             continue
@@ -223,6 +294,7 @@ def create_app(state: AppState) -> Starlette:
 
 
     async def get_status(_request: Request) -> JSONResponse:
+        control = ensure_control(state)
         return JSONResponse(
             {
                 "muted": state.session.muted,
@@ -240,8 +312,98 @@ def create_app(state: AppState) -> Starlette:
                 "monitor_cable": bool(state.config.audio.monitor_cable),
                 "lan_token_required": state.config.ui.allow_lan,
                 "last_error": state.last_error,
+                "control": control.status(),
+                "control_limits": _control_limits(state.config),
             }
         )
+
+    async def get_control(_request: Request) -> JSONResponse:
+        control = ensure_control(state)
+        return JSONResponse(
+            {
+                **control.status(),
+                "limits": _control_limits(state.config),
+                "config_path": str(state.config_path) if state.config_path else "",
+            }
+        )
+
+    async def post_control_permission(request: Request) -> JSONResponse:
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        enabled = body.get("enabled")
+        if not isinstance(enabled, bool):
+            return JSONResponse(
+                {"ok": False, "error": "Cần 'enabled' là true hoặc false"},
+                status_code=400,
+            )
+        control = ensure_control(state)
+        try:
+            control.set_permission(
+                enabled,
+                reason="Bật từ dashboard" if enabled else "Tắt từ dashboard",
+            )
+        except ControlUnavailable as exc:
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "error": str(exc),
+                    **control.status(),
+                    "limits": _control_limits(state.config),
+                },
+                status_code=409,
+            )
+        return JSONResponse(
+            {
+                "ok": True,
+                "message": "Đã bật quyền điều khiển máy."
+                if enabled
+                else "Đã tắt quyền điều khiển máy.",
+                **control.status(),
+                "limits": _control_limits(state.config),
+            }
+        )
+
+    async def post_control_stop(_request: Request) -> JSONResponse:
+        control = ensure_control(state)
+        control.stop("Dừng khẩn cấp từ dashboard")
+        return JSONResponse(
+            {
+                "ok": True,
+                "message": "Đã dừng khẩn cấp và tắt quyền điều khiển máy.",
+                **control.status(),
+                "limits": _control_limits(state.config),
+            }
+        )
+
+    async def post_control_command(request: Request) -> JSONResponse:
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        text = str(body.get("text", "") or "").strip()[:500]
+        if not text:
+            return JSONResponse({"ok": False, "error": "Thiếu lệnh"}, status_code=400)
+        control = ensure_control(state)
+        result = control.handle_command(text, source="dashboard")
+        status = control.status()
+        payload = {
+            **status,
+            "ok": result.accepted,
+            "message": result.message,
+            "reason": result.reason,
+            "limits": _control_limits(state.config),
+        }
+        if not result.accepted:
+            payload["error"] = result.message
+            code = 400 if result.reason == "empty" else 403 if result.reason == "disabled" else 409
+            return JSONResponse(payload, status_code=code)
+        return JSONResponse(payload)
 
     routes = [
         Route("/", index),
@@ -258,6 +420,10 @@ def create_app(state: AppState) -> Starlette:
         Route("/api/transcript", get_transcript, methods=["GET"]),
         Route("/api/status", get_status, methods=["GET"]),
         Route("/api/check", post_check, methods=["POST"]),
+        Route("/api/control", get_control, methods=["GET"]),
+        Route("/api/control/permission", post_control_permission, methods=["POST"]),
+        Route("/api/control/stop", post_control_stop, methods=["POST"]),
+        Route("/api/control/command", post_control_command, methods=["POST"]),
     ]
     app = Starlette(routes=routes)
     app.state.vat = state

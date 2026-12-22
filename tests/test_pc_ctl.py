@@ -32,7 +32,7 @@ def test_pc_ctl_help_lists_commands():
         capture_output=True, text=True, timeout=60, env=_env(),
     )
     assert proc.returncode == 0
-    for cmd in ("health", "status", "ls", "read", "write", "patch", "run", "start", "stop", "logs"):
+    for cmd in ("health", "status", "ls", "read", "write", "patch", "run", "start", "stop", "logs", "permission"):
         assert cmd in proc.stdout
 
 
@@ -82,6 +82,10 @@ class _FakeClient:
         _FakeClient.calls.append(("status", None))
         return {"ok": True}
 
+    def permission(self, action="status", *, minutes=0.0):
+        _FakeClient.calls.append(("permission", (action, minutes)))
+        return {"ok": True, "enabled": action == "on"}
+
 
 def test_pc_ctl_run_dispatches_argv(monkeypatch, capsys):
     mod = _load_pc_ctl()
@@ -116,6 +120,55 @@ def test_pc_ctl_status_still_dispatches(monkeypatch):
     monkeypatch.setattr(mod, "AgentClient", _FakeClient)
     assert mod.main(["--token", "t", "status"]) == 0
     assert _FakeClient.calls == [("status", None)]
+
+
+def test_pc_ctl_permission_actions_dispatch(monkeypatch, capsys):
+    mod = _load_pc_ctl()
+    _FakeClient.calls = []
+    monkeypatch.setattr(mod, "AgentClient", _FakeClient)
+    assert mod.main(["--token", "t", "permission"]) == 0
+    assert mod.main(["--token", "t", "permission", "status"]) == 0
+    assert mod.main(["--token", "t", "permission", "on", "--minutes", "10"]) == 0
+    assert mod.main(["--token", "t", "permission", "off"]) == 0
+    assert _FakeClient.calls == [
+        ("permission", ("status", 0.0)),
+        ("permission", ("status", 0.0)),
+        ("permission", ("on", 10.0)),
+        ("permission", ("off", 0.0)),
+    ]
+    out = capsys.readouterr().out
+    assert '"enabled": false' in out and '"enabled": true' in out
+
+
+def test_pc_ctl_permission_rejects_unknown_action(monkeypatch):
+    import pytest
+
+    mod = _load_pc_ctl()
+    with pytest.raises(SystemExit) as exc:
+        mod.main(["--token", "t", "permission", "maybe"])
+    assert exc.value.code == 2
+
+
+def test_agent_client_permission_builds_requests():
+    mod = _load_pc_ctl()
+    client = mod.AgentClient("http://127.0.0.1:8790", "tok")
+    calls = []
+
+    def fake_request(method, path, **kwargs):
+        calls.append((method, path, kwargs))
+        return {"ok": True}
+
+    client.request = fake_request
+    client.permission("status")
+    client.permission("on", minutes=15)
+    client.permission("off")
+    client.permission("ON", minutes=0.5)
+    assert calls == [
+        ("GET", "/api/permission", {}),
+        ("POST", "/api/permission", {"json_body": {"enabled": True, "ttl_s": 900.0}}),
+        ("POST", "/api/permission", {"json_body": {"enabled": False}}),
+        ("POST", "/api/permission", {"json_body": {"enabled": True, "ttl_s": 30.0}}),
+    ]
 
 
 def test_launcher_bat_files_exist_and_reference_real_modules():

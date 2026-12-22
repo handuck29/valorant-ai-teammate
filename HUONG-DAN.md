@@ -64,6 +64,8 @@ Từ giờ chỉ cần gọi **"ê May …"** trong voice chat.
 | Nhắn đội bằng tiếng Anh | Gọi **"May ơi nói với đội địch ở A"** — May dịch thành 1 câu tiếng Anh ngắn rồi đọc qua mic (mục 9) |
 | May tự giữ phím push-to-talk khi nói | Mục **Tự giữ phím PTT** → tích bật → **Lưu** (mặc định tắt, cần chế độ cable — mục 10) |
 | Cho May xem màn hình khi được gọi | Mục **Xem màn hình on-demand** → tích bật → **Lưu** (mặc định tắt — mục 11) |
+| Cho May thao tác máy (mở app, gõ chữ, bấm phím…) | Bật **công tắc quyền điều khiển máy** trên dashboard rồi ra lệnh ở ô lệnh hoặc gọi "May ơi mở notepad" (mặc định tắt, tự tắt sau 15 phút — mục 13) |
+| Dừng điều khiển máy ngay | Bấm **Dừng khẩn cấp** trên dashboard, hoặc nói **"May ơi dừng khẩn cấp"** |
 
 ## 5. Giới hạn chi phí
 
@@ -93,6 +95,11 @@ Từ giờ chỉ cần gọi **"ê May …"** trong voice chat.
 | Xem màn hình báo "Gọi model xem hình thất bại (400/404/415/422)" | Model đang chọn không nhận ảnh — nhập **Model vision** trong dashboard (vd `gpt-4.1-mini`, hoặc model vision của nhà cung cấp bạn dùng) → Lưu |
 | Xem màn hình báo "Màn hình đang đen" | Game đang Fullscreen độc quyền hoặc GPU chưa sẵn sàng → đổi **Windowed Fullscreen / Borderless**; kiểm tra bằng `MayValorant.exe --check-screen` |
 | "Từ từ đã…" / "Hết lượt xem màn hình trong trận này" | Đang trong **cooldown** hoặc đã chạm **tối đa lần/trận**; đợi vài giây hoặc tăng giới hạn trong dashboard (mục 11) |
+| May báo "Quyền điều khiển máy đang tắt…" | Bật công tắc **Cho phép May điều khiển máy tính** trên dashboard rồi thử lại (mục 13) |
+| Công tắc điều khiển bị mờ / "Không khả dụng" | Điều khiển máy chỉ chạy trên **Windows**; đọc dòng lỗi ngay cạnh công tắc |
+| Lệnh điều khiển báo "VALORANT đang foreground" | App tự chặn gửi phím/chuột khi VALORANT đang foreground — chuyển sang cửa sổ khác rồi thử lại; đừng tắt **Chặn gửi phím/chuột khi VALORANT foreground** |
+| May báo "May đang thực hiện lệnh khác" | Lệnh trước chưa xong — chờ vài giây hoặc bấm **Dừng khẩn cấp** |
+| PC Agent báo "Quyền điều khiển máy đang tắt" | Bật công tắc trên dashboard May (tự đồng bộ sang agent) hoặc chạy `python scripts\pc_ctl.py permission on --minutes 15` |
 
 Cửa sổ đen phải luôn mở trong lúc chơi. Đóng nó = tắt May.
 
@@ -109,6 +116,11 @@ Cửa sổ đen phải luôn mở trong lúc chơi. Đóng nó = tắt May.
   Riot/Vanguard. Mặc định tắt, không tự chụp, không tự callout, không khuyên chiến thuật.
   Mỗi ảnh chụp trong RAM **được gửi lên nhà cung cấp API** bạn đã cấu hình — đừng bật khi màn
   hình có thông tin riêng tư. Không dùng ở tài khoản chính.
+- **Điều khiển máy (mục 13)** cho May quyền gõ phím, click, cuộn, mở app/URL trên chính máy
+  bạn — **quyền rất rộng**, thao tác sai có thể ảnh hưởng dữ liệu/cửa sổ đang mở. Mặc định tắt,
+  chỉ nằm trong RAM và tự tắt sau 15 phút; chỉ bật khi thật sự cần, tắt ngay sau khi dùng,
+  không bật ở quán net/máy lạ. App không có shell, không sửa/xoá file, không điều khiển
+  VALORANT và chặn gửi phím/chuột khi VALORANT foreground.
 - **Truyền phát tai nghe (monitor)**: giọng May được đưa ra thiết bị phát mặc định để bạn nghe;
   nếu dùng loa ngoài, tiếng May có thể lọt lại vào mic. Dùng tai nghe.
 - May **luôn nói mình là AI**. Không có chế độ giả làm người.
@@ -261,8 +273,99 @@ có thể xoá sạch cài đặt. Vì vậy có 2 kiểu dùng:
 - CSM/FNet có thể có phần mềm quản lý máy chặn overlay — lỗi mở overlay sẽ hiện ở pill **Vẽ**.
 - Tài khoản Riot ở máy lạ càng nên tránh bật overlay; dùng chế độ tai nghe (A) là ít rủi ro nhất
   trong các cách, nhưng vẫn là dùng công cụ bên thứ ba cạnh game — tự chịu rủi ro.
+- **Không bật điều khiển máy (mục 13) ở quán net**: quyền cho phép gõ phím/click/mở app trên
+  máy quán. Quyền chỉ nằm trong RAM nên đóng app hoặc khởi động lại máy là mất.
 
-## 13. Bản chạy từ mã nguồn (nếu bạn muốn sửa code)
+## 13. Điều khiển máy bằng May — một công tắc quyền (v0.4.0)
+
+Giống phần thao tác/điều khiển máy của Skydive nhưng gói trong **một ô bật/tắt** trên
+dashboard: bật thì May được phép thao tác trên Windows của bạn, tắt là thu hồi ngay. Mặc định
+**TẮT**; quyền chỉ nằm trong RAM, **không** ghi vào `config.toml` — mở lại app là tắt.
+
+### 13a. Bật / tắt quyền
+
+1. Mở dashboard `http://127.0.0.1:8787` → mục **Điều khiển máy** ở trên cùng.
+2. Gạt công tắc **Cho phép May điều khiển máy tính**. Dashboard hiện "Đang bật — còn 14:59".
+3. Quyền **tự tắt** khi hết **Tự tắt sau (phút)** (mặc định 15, chỉnh 1–120): lệnh đang chạy
+   dừng giữa chừng và phím/chuột đang giữ được nhả.
+4. Muốn thu hồi ngay: gạt công tắc về tắt, hoặc bấm **Dừng khẩn cấp** — dừng lệnh hiện tại,
+   nhả phím/chuột và tắt quyền.
+5. Bằng giọng nói: **"May ơi dừng khẩn cấp"**, **"May ơi dừng điều khiển"**,
+   **"May ơi tắt quyền điều khiển"** — luôn có tác dụng kể cả khi bạn đang **tắt tiếng May**
+   hoặc May đang trong cooldown. Riêng **bật** quyền bằng giọng nói bị từ chối ("mở dashboard
+   để bật") — chỉ bật được bằng tay trên dashboard (hoặc dòng lệnh có token với PC Agent).
+
+### 13b. Ra lệnh cho May
+
+- Ô **Lệnh điều khiển máy** trên dashboard → gõ lệnh → **Gửi lệnh** (hoặc Enter).
+- Hoặc nói khi quyền đang bật và **gọi tên May**:
+  - "May ơi mở notepad", "May ơi mở máy tính", "May ơi mở trình duyệt" / "mở chrome"…
+  - "May ơi mở https://example.com" / "May ơi mở trang web google.com"
+  - "May ơi gõ xin chào"
+  - "May ơi bấm phím ctrl+s", "May ơi nhấn phím alt+tab"
+  - "May ơi click chuột", "May ơi cuộn xuống", "May ơi di chuyển chuột"
+- Câu **không gọi tên May** (vd "mở A" trong game) không bị coi là lệnh điều khiển.
+- Mỗi lệnh: May nhờ LLM lập kế hoạch JSON → kiểm tra danh sách trắng → thực thi tuần tự
+  (tối đa **Tối đa thao tác / lệnh**, mặc định 6, tối đa 12; nghỉ **250 ms** giữa các bước).
+  Kết quả hiện trong ô **Lệnh** trên dashboard; lệnh nói bằng giọng nói thì May đọc kết quả.
+- Một lệnh chạy xong mới nhận lệnh kế; gửi trùng trong 2 giây bị bỏ qua.
+- Muốn tắt hẳn lệnh điều khiển bằng giọng nói (chỉ dùng ô lệnh dashboard): bỏ tích **Cho phép
+  lệnh điều khiển bằng giọng nói** → **Lưu cấu hình**.
+
+### 13c. Được phép và không được phép
+
+- **Được phép (danh sách trắng):**
+  - Mở app: notepad, calculator (máy tính), explorer (quản lý file), settings (cài đặt),
+    chrome, edge, spotify, discord, paint.
+  - Mở URL chỉ `http://` / `https://`.
+  - Gõ chữ tối đa 500 ký tự; tổ hợp phím tối đa 4 phím (chữ, số, F1–F24, mũi tên, enter,
+    esc, tab, backspace, delete, ctrl/alt/shift/win…).
+  - Click (trái/phải/giữa, 1–2 lần), di chuyển chuột, cuộn ±20 nấc, chờ tối đa 5 giây.
+- **Không bao giờ làm:** chạy shell/lệnh hệ thống, sửa/xoá/tải file, mở URL lạ, đọc mật
+  khẩu, điều khiển VALORANT. Một thao tác ngoài danh sách trong kế hoạch → **cả kế hoạch bị
+  từ chối**, không thao tác nào chạy.
+- **Chặn khi đang chơi:** mặc định **Chặn gửi phím/chuột khi VALORANT foreground** — mọi
+  thao tác nhập liệu (gõ, bấm phím, click, di chuyển, cuộn) bị từ chối nếu cửa sổ VALORANT
+  đang foreground; mở app/shell không bị chặn. Không khuyến khích tắt tùy chọn này.
+- Quyền được **kiểm tra lại trước mỗi bước**: gạt công tắc tắt hoặc hết hạn giữa chừng →
+  bước kế tiếp không chạy, phím/chuột được nhả.
+- Mọi lần bật/tắt/hết hạn/lệnh được ghi vào `logs\control.jsonl` (không ghi API key).
+
+### 13d. PC Agent cũng bị khóa bởi quyền này
+
+- PC Agent (`scripts\start_pc_agent.bat`) bắt đầu ở trạng thái **tắt quyền**; thời hạn mỗi lần
+  bật mặc định **15 phút** (đổi bằng `--permission-minutes 30` khi chạy agent, 0.5–120).
+- Khi quyền tắt: các thao tác thay đổi máy của agent (`/api/write`, `/api/patch`, `/api/delete`,
+  `/api/run`, `/api/start`) trả lỗi 403; đọc/`status`/`logs` và `/api/stop`/`/api/shutdown` vẫn
+  dùng được (dừng luôn là hành động an toàn).
+- Bật công tắc trên dashboard May → tự đồng bộ quyền sang PC Agent (nếu agent đang chạy và
+  `config.toml` có `[control] agent_url` + file token `agent_token.txt`). Tắt trên dashboard
+  hoặc hết hạn → agent khóa lại. Trạng thái đồng bộ hiện ngay cạnh công tắc (`PC Agent: ok` /
+  `off` / `no_token` / `unreachable:…`). Chạy May từ thư mục khác thư mục agent thì chép
+  `agent_token.txt` cạnh `config.toml` của May (hoặc đặt `agent_token_file` tới đường dẫn đầy đủ).
+- Hoặc bật/tắt trực tiếp bằng dòng lệnh có token:
+  ```powershell
+  python scripts\pc_ctl.py permission status
+  python scripts\pc_ctl.py permission on --minutes 15
+  python scripts\pc_ctl.py permission off
+  ```
+
+### 13e. Cấu hình `[control]` (giới hạn, không chứa cờ bật/tắt)
+
+| Khóa | Mặc định | Ý nghĩa |
+|---|---|---|
+| `session_minutes` | `15` | Tự tắt sau bao nhiêu phút kể từ lúc bật (1–120) |
+| `max_steps` | `6` | Tối đa thao tác trong một lệnh (1–12) |
+| `step_delay_ms` | `250` | Nghỉ giữa các thao tác (0–2000 ms) |
+| `allow_voice` | `true` | Cho lệnh điều khiển bằng giọng nói khi quyền đang bật |
+| `block_in_valorant` | `true` | Chặn gửi phím/chuột khi VALORANT foreground |
+| `agent_url` | `http://127.0.0.1:8790` | PC Agent nhận đồng bộ quyền (rỗng = không đồng bộ) |
+| `agent_token_file` | `agent_token.txt` | File token của PC Agent |
+
+> **Cảnh báo:** điều khiển máy là quyền rất rộng trên máy bạn. Chỉ bật khi thật sự cần, tắt
+> ngay sau khi dùng. Nếu đang chơi Valorant, app chỉ thao tác được khi bạn chuyển ra khỏi game.
+
+## 14. Bản chạy từ mã nguồn (nếu bạn muốn sửa code)
 
 ```powershell
 git clone https://github.com/handuck29/valorant-ai-teammate

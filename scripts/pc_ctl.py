@@ -10,6 +10,9 @@ Ví dụ:
     python scripts/pc_ctl.py start
     python scripts/pc_ctl.py logs --tail 50
     python scripts/pc_ctl.py stop
+    python scripts/pc_ctl.py permission status
+    python scripts/pc_ctl.py permission on --minutes 15
+    python scripts/pc_ctl.py permission off
 
 Token được lấy theo thứ tự: --token, biến môi trường VAT_AGENT_TOKEN,
 file agent_token.txt (ở thư mục hiện tại hoặc cạnh script).
@@ -136,6 +139,15 @@ class AgentClient:
     def logs(self, name: str = "vat", *, tail: int = 200) -> dict[str, Any]:
         return self.request("GET", "/api/logs", params={"name": name, "tail": tail})
 
+    def permission(self, action: str = "status", *, minutes: float = 0.0) -> dict[str, Any]:
+        action = (action or "status").lower()
+        if action == "status":
+            return self.request("GET", "/api/permission")
+        body: dict[str, Any] = {"enabled": action == "on"}
+        if action == "on" and minutes > 0:
+            body["ttl_s"] = float(minutes) * 60.0
+        return self.request("POST", "/api/permission", json_body=body)
+
 
 def find_token(explicit: str = "") -> str:
     if explicit:
@@ -208,6 +220,10 @@ def main(argv: list[str] | None = None) -> int:
     p_logs.add_argument("--name", default="vat")
     p_logs.add_argument("--tail", type=int, default=200)
 
+    p_perm = sub.add_parser("permission", help="xem/bật/tắt quyền điều khiển máy (mặc định tắt)")
+    p_perm.add_argument("action", nargs="?", default="status", choices=["status", "on", "off"])
+    p_perm.add_argument("--minutes", type=float, default=0.0, help="thời hạn khi bật (phút, 0.5..120)")
+
     args = parser.parse_args(argv)
     token = find_token(args.token)
     client = AgentClient(args.url, token)
@@ -258,6 +274,8 @@ def main(argv: list[str] | None = None) -> int:
             for line in data.get("lines", []):
                 print(line)
             print(json.dumps({"running": data.get("running"), "pid": data.get("pid")}, ensure_ascii=False), file=sys.stderr)
+        elif args.cmd == "permission":
+            _print(client.permission(args.action, minutes=args.minutes))
     except AgentError as exc:
         print(f"Lỗi: {exc}", file=sys.stderr)
         return 2
