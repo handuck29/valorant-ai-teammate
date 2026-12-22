@@ -8,7 +8,7 @@ if (-not (Test-Path ".venv")) {
 }
 $py = ".\.venv\Scripts\python.exe"
 & $py -m pip install --upgrade pip
-& $py -m pip install -e ".[windows,dev]" pyinstaller
+& $py -m pip install -e ".[windows,bundle]"
 
 & $py -m PyInstaller `
     --noconfirm --onefile `
@@ -16,8 +16,16 @@ $py = ".\.venv\Scripts\python.exe"
     --paths src `
     --add-data "src/vat/ui/static;vat/ui/static" `
     --collect-submodules uvicorn `
+    --collect-submodules vat `
+    --collect-all pyaudiowpatch `
+    --collect-all sounddevice `
+    --collect-all soxr `
+    --collect-all webrtcvad `
+    --collect-all edge_tts `
+    --collect-all imageio_ffmpeg `
     src/vat/__main__.py
 
 Write-Host ""
 Write-Host "Xong: dist\MayValorant.exe"
-Write-Host "Chep config.toml va persona.md (neu co) canh file exe, roi chay MayValorant.exe"
+Write-Host "Dat file exe vao mot thu muc rieng (vd D:\May) roi chay MayValorant.exe."
+Write-Host "config.toml, persona.md va logs\ se duoc tao canh file exe."

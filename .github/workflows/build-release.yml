@@ -26,12 +26,6 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[windows,bundle]"
 
-      - name: Bundle config and persona examples
-        shell: pwsh
-        run: |
-          Copy-Item config.example.toml config.toml
-          if (Test-Path persona.example.md) { Copy-Item persona.example.md persona.md }
-
       - name: Build exe
         shell: pwsh
         run: |
@@ -42,19 +36,20 @@ jobs:
             --add-data "src/vat/ui/static;vat/ui/static" `
             --collect-submodules uvicorn `
             --collect-submodules vat `
-            --collect-binaries sounddevice `
-            --collect-binaries _sounddevice_data `
-            --collect-binaries soxr `
-            --collect-data faster_whisper `
+            --collect-all pyaudiowpatch `
+            --collect-all sounddevice `
+            --collect-all soxr `
+            --collect-all webrtcvad `
+            --collect-all edge_tts `
+            --collect-all imageio_ffmpeg `
             `src/vat/__main__.py`
 
       - name: Smoke test exe
         shell: pwsh
         run: |
-          # Must reach --check's own exit path without import errors (no audio in CI).
-          $out = & .\dist\MayValorant.exe --offline --no-ui --help 2>&1 | Out-String
-          Write-Host $out
-          if ($LASTEXITCODE -ne 0) { throw "exe did not run: $LASTEXITCODE" }
+          # --help must exit 0 without touching audio or the network.
+          & .\dist\MayValorant.exe --help | Out-Host
+          if ($LASTEXITCODE -ne 0) { throw "exe --help failed: $LASTEXITCODE" }
 
       - name: Attach exe to release
         if: startsWith(github.ref, 'refs/tags/')
