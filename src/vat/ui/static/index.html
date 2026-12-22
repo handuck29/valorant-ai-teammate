@@ -60,7 +60,10 @@
   <span class="sub" id="engineBadge">đang tải…</span>
   <span class="pill off" id="muteBadge">May: đang nói được</span>
   <span class="pill" id="bypassBadge">Bypass: tắt</span>
+  <span class="pill off" id="audioBadge">Âm thanh: —</span>
   <span class="pill off" id="overlayBadge">Vẽ: tắt</span>
+  <span class="pill off" id="visionBadge">Xem màn hình: tắt</span>
+  <span class="pill off" id="pttBadge">PTT: tắt</span>
   <span class="pill off" id="errorBadge" style="display:none" title=""></span>
 </header>
 
@@ -104,6 +107,7 @@
     <input id="nickname" placeholder="Riot ID / nickname">
     <label for="teammates">Tên đồng đội (mỗi dòng một tên)</label>
     <textarea id="teammates" placeholder="Bin&#10;Khoa"></textarea>
+    <div class="hint">Gọi “May ơi …” để May trả lời tiếng Việt (1–2 câu, tối đa 15 từ). Muốn nhắn đội: “May ơi nói với đội địch ở A” — May dịch thành một câu tiếng Anh ngắn (tối đa 15 từ) rồi đọc qua mic; câu trả lời thường vẫn giữ tiếng Việt. May luôn tự nhận là AI.</div>
   </section>
 
   <section>
@@ -151,7 +155,10 @@
       <option value="cable">Bắt buộc VB-Cable (May nói vào voice chat)</option>
       <option value="speakers">Chỉ tai nghe/loa (quán net, không đụng mic)</option>
     </select>
-    <div class="hint">Đổi mục này cần <b>khởi động lại</b> app. Chế độ quán net: May nói vào tai bạn, đồng đội không nghe — bạn nhắc lại. Không cần cài VB-Cable, không cần quyền admin.</div>
+    <label style="display:flex;gap:8px;align-items:center;color:var(--text);font-size:14px;margin-top:10px">
+      <input type="checkbox" id="monitorCable" style="width:auto"> Ở chế độ cable: phát giọng May ra tai nghe để bạn nghe được
+    </label>
+    <div class="hint">Đổi mục này cần <b>khởi động lại</b> app. Chế độ quán net: May nói vào tai bạn, đồng đội không nghe — bạn nhắc lại. Không cần cài VB-Cable, không cần quyền admin. Khi dùng cable + tai nghe, nên dùng <b>tai nghe</b> (không dùng loa ngoài) để tránh hồi âm vào mic; tắt phát ra tai nghe nếu không muốn.</div>
   </section>
 
   <section>
@@ -165,6 +172,66 @@
       <button id="btnDrawClear">Xoá chữ trên màn hình</button>
     </div>
     <div class="hint">Game phải để <b>Borderless / Windowed Fullscreen</b>. Nói “May ơi bom 40 giây” để vẽ đồng hồ đếm ngược; “May ơi dịch …” để vẽ bản dịch. App không đọc bộ nhớ game, nhưng overlay là can thiệp bên thứ ba — <b>tự chịu rủi ro tài khoản</b>. Bật/tắt có hiệu lực ngay; cỡ chữ cần khởi động lại.</div>
+  </section>
+
+  <section>
+    <h2>Xem màn hình on-demand (thử nghiệm)</h2>
+    <label style="display:flex;gap:8px;align-items:center;color:var(--text);font-size:14px">
+      <input type="checkbox" id="visionEnabled" style="width:auto"> Cho May xem màn hình khi bạn gọi
+    </label>
+    <label for="visionModel">Model vision (để trống = dùng model chat — chỉ để trống nếu model đó đọc được ảnh)</label>
+    <input id="visionModel" placeholder="vd model có vision của nhà cung cấp bạn dùng">
+    <div class="row">
+      <div>
+        <label for="visionDetail">Chi tiết ảnh</label>
+        <select id="visionDetail">
+          <option value="auto">auto</option>
+          <option value="low">low (rẻ, thô)</option>
+          <option value="high">high (chi tiết)</option>
+        </select>
+      </div>
+      <div>
+        <label for="visionMaxWidth">Cạnh dài tối đa (px)</label>
+        <input id="visionMaxWidth" type="number" min="320" max="3840">
+      </div>
+      <div>
+        <label for="visionQuality">Chất lượng JPEG</label>
+        <input id="visionQuality" type="number" min="30" max="95">
+      </div>
+    </div>
+    <div class="row">
+      <div>
+        <label for="visionCooldown">Cooldown (giây)</label>
+        <input id="visionCooldown" type="number" step="0.5" min="0" max="120">
+      </div>
+      <div>
+        <label for="visionMaxPerMatch">Tối đa lần / trận (0 = không giới hạn)</label>
+        <input id="visionMaxPerMatch" type="number" min="0" max="500">
+      </div>
+    </div>
+    <div class="hint">Nói “May ơi xem màn hình”, “May ơi trên màn hình có gì?”, “May ơi dịch chữ trên màn hình”, “May ơi đội nhắn gì?”. Mỗi lệnh chụp đúng 1 ảnh — ảnh chỉ nằm trong RAM, không lưu file/log, nhưng <b>được gửi lên nhà cung cấp API</b> để model đọc. Cần model có vision và game để <b>Windowed Fullscreen / Borderless</b>. Không tự chụp, không tự callout, không khuyên chiến thuật. Đây là vùng xám chính sách Riot/Vanguard (AI đọc màn hình trong trận) — <b>mặc định tắt, bạn tự chịu rủi ro tài khoản</b>. Kiểm tra chụp thử: <code>MayValorant.exe --check-screen</code>.</div>
+  </section>
+
+  <section>
+    <h2>Tự giữ phím PTT khi May nói (thử nghiệm)</h2>
+    <label style="display:flex;gap:8px;align-items:center;color:var(--text);font-size:14px">
+      <input type="checkbox" id="pttEnabled" style="width:auto"> Bật tự giữ phím push-to-talk (mặc định tắt)
+    </label>
+    <div class="row">
+      <div>
+        <label for="pttKey">Phím PTT (A-Z, 0-9, F1-F24)</label>
+        <input id="pttKey" maxlength="3" placeholder="V">
+      </div>
+      <div>
+        <label for="pttMaxHold">Giữ tối đa (giây)</label>
+        <input id="pttMaxHold" type="number" min="1" max="60" step="1">
+      </div>
+      <div>
+        <label for="pttTail">Nhả trễ sau khi nói xong (ms)</label>
+        <input id="pttTail" type="number" min="0" max="1000" step="10">
+      </div>
+    </div>
+    <div class="hint">Team Voice Chat (đội) của Valorant là <b>PTT-only</b> — mặc định phải giữ <b>V</b> mới truyền tiếng. Party Voice Chat có thể đặt <b>Voice Activity</b> (mặc định U) để đội nghe May mà không cần giữ phím. Bật mục này, May sẽ tự giữ phím khi đang phát giọng — chỉ khi VALORANT foreground và chế độ cable — và tự nhả khi xong/cắt lời/lỗi/quá hạn. Cách an toàn hơn: <b>tự giữ V thủ công</b> hoặc <b>Party Voice Chat + Voice Activity</b>. Gửi phím tự động vào game là vùng xám chính sách Riot (“taking actions on your behalf”) — <b>mặc định tắt, tự chịu rủi ro tài khoản</b>.</div>
   </section>
 
   <section>
@@ -237,8 +304,22 @@ function fill(cfg) {
   $("priceIn").value = cfg.api.price_in_per_1m || 0;
   $("priceOut").value = cfg.api.price_out_per_1m || 0;
   $("outputMode").value = (cfg.audio && cfg.audio.output_mode) || "auto";
+  $("monitorCable").checked = !(cfg.audio && cfg.audio.monitor_cable === false);
   $("drawEnabled").checked = !!(cfg.draw && cfg.draw.enabled);
   $("drawFont").value = (cfg.draw && cfg.draw.font_size) || 26;
+  const vis = cfg.vision || {};
+  $("visionEnabled").checked = !!vis.enabled;
+  $("visionModel").value = vis.model || "";
+  $("visionDetail").value = vis.detail || "auto";
+  $("visionMaxWidth").value = vis.max_width || 1280;
+  $("visionQuality").value = vis.jpeg_quality || 80;
+  $("visionCooldown").value = vis.cooldown_s != null ? vis.cooldown_s : 5;
+  $("visionMaxPerMatch").value = vis.max_per_match != null ? vis.max_per_match : 20;
+  const ptt = cfg.ptt || {};
+  $("pttEnabled").checked = !!ptt.enabled;
+  $("pttKey").value = ptt.key || "V";
+  $("pttMaxHold").value = ptt.max_hold_s || 20;
+  $("pttTail").value = ptt.tail_ms != null ? ptt.tail_ms : 150;
 }
 
 function fillContext(ctx) {
@@ -259,6 +340,13 @@ function collectContext() {
 
 async function saveContext() {
   return api("/api/context", { method: "POST", body: JSON.stringify(collectContext()) });
+}
+
+function num(id, fallback) {
+  const raw = $(id).value.trim();
+  if (raw === "") return fallback;
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : fallback;
 }
 
 function collect() {
@@ -287,10 +375,26 @@ function collect() {
     },
     audio: {
       output_mode: $("outputMode").value,
+      monitor_cable: $("monitorCable").checked,
     },
     draw: {
       enabled: $("drawEnabled").checked,
       font_size: Math.max(14, Math.min(72, parseInt($("drawFont").value, 10) || 26)),
+    },
+    vision: {
+      enabled: $("visionEnabled").checked,
+      model: $("visionModel").value.trim(),
+      detail: $("visionDetail").value,
+      max_width: Math.max(320, Math.min(3840, Math.trunc(num("visionMaxWidth", 1280)))),
+      jpeg_quality: Math.max(30, Math.min(95, Math.trunc(num("visionQuality", 80)))),
+      cooldown_s: Math.max(0, Math.min(120, num("visionCooldown", 5))),
+      max_per_match: Math.max(0, Math.min(500, Math.trunc(num("visionMaxPerMatch", 20)))),
+    },
+    ptt: {
+      enabled: $("pttEnabled").checked,
+      key: ($("pttKey").value.trim().toUpperCase() || "V"),
+      max_hold_s: Math.max(1, Math.min(60, num("pttMaxHold", 20))),
+      tail_ms: Math.max(0, Math.min(1000, Math.trunc(num("pttTail", 150)))),
     },
   };
 }
@@ -316,6 +420,24 @@ async function refreshStatus() {
   ov.title = s.overlay || "";
   $("btnMute").textContent = s.muted ? "Bật tiếng May" : "Tắt tiếng May";
   $("btnBypass").textContent = s.bypass ? "Tắt bypass" : "Bypass mic";
+  const audioBadge = $("audioBadge");
+  const isCable = s.audio === "cable";
+  audioBadge.textContent = "Âm thanh: " + (isCable
+    ? ("cable" + (s.monitor_cable ? " + tai nghe" : ""))
+    : (s.audio === "speakers" ? "tai nghe (quán net)" : (s.audio || "—")));
+  audioBadge.className = "pill " + ((isCable || s.audio === "speakers") ? "on" : "off");
+  const visionBadge = $("visionBadge");
+  visionBadge.textContent = "Xem màn hình: " + (s.vision_enabled ? "bật" : "tắt");
+  visionBadge.className = "pill " + (s.vision_enabled ? "on" : "off");
+  visionBadge.title = s.vision_enabled
+    ? ("Model: " + (s.vision_model || "dùng model chat") + " — ảnh chỉ trong RAM, gửi API khi bạn gọi")
+    : "Mặc định tắt — bật trong mục Xem màn hình";
+  const pttBadge = $("pttBadge");
+  pttBadge.textContent = "PTT: " + (s.ptt_enabled ? ("giữ " + (s.ptt_key || "V")) : "tắt");
+  pttBadge.className = "pill " + (s.ptt_enabled ? "on" : "off");
+  pttBadge.title = s.ptt_enabled
+    ? "Tự giữ phím PTT khi May nói (cần chế độ cable + VALORANT foreground) — tự chịu rủi ro"
+    : "Mặc định tắt — Team Voice Chat là PTT-only (V mặc định)";
   $("costLine").textContent = "Chi phí ước tính: $" + (s.cost_usd || 0).toFixed(4) +
     (s.budget_usd ? " / hạn mức $" + s.budget_usd.toFixed(2) : "");
   const errBadge = $("errorBadge");

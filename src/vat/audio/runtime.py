@@ -34,10 +34,11 @@ def voice_over_may(
     - Mic: while May is speaking the mic also carries her own echo, so ignore it
       then (the echo guard protects the transcript; barge-in uses the cable and
       a higher bar on the mic once TTS has started).
-    - Loopback (teammates through the game): in cable mode it never carries
-      May's voice, so it is always a valid barge-in source.
-    - Speaker mode (net cafe): loopback *does* carry May and is ignored by the
-      caller while she speaks; a loud close-talk mic can still interrupt her.
+    - Loopback (teammates through the game): in cable mode without monitor it
+      never carries May's voice, so it is always a valid barge-in source. When
+      the loopback also carries May (speaker mode / cable monitor), the caller
+      zeroes `loop_energy` while she talks; a loud close-talk mic can still
+      interrupt her.
     """
     if loop_energy > max(floor * 6.0, 0.02):
         return True
@@ -46,6 +47,45 @@ def voice_over_may(
     if not echo_active and mic_energy > max(floor * 3.0, 0.015):
         return True
     return False
+
+
+def loopback_carries_may(*, cable_mode: bool, monitor_cable: bool) -> bool:
+    """Does the game loopback also contain May's own voice?
+
+    In speaker mode the loopback records the default output, so yes. In cable
+    mode it only happens when `monitor_cable` plays May's voice to the headset.
+    """
+    return (not cable_mode) or bool(monitor_cable)
+
+
+def route_audio_block(
+    *,
+    cable_mode: bool,
+    out,
+    monitor,
+    mixer,
+    mic_pcm,
+    voice_chunk,
+    bypass: bool,
+    resample_to: Callable[..., object],
+) -> None:
+    """Write one 20 ms block: mic+TTS to the cable, TTS to the headset monitor.
+
+    Speaker mode never writes the mic anywhere (it would loop); cable mode must
+    always forward the mic, even when the cable or monitor is broken.
+    """
+    if cable_mode:
+        mic_out = resample_to(mic_pcm, 16000, out.sample_rate)
+        out.write(mixer.mix(mic_out, voice_chunk))
+        if monitor is not None and voice_chunk is not None and not bypass:
+            chunk = voice_chunk
+            monitor_rate = int(getattr(monitor, "sample_rate", 0) or 0)
+            if monitor_rate and monitor_rate != int(out.sample_rate):
+                chunk = resample_to(chunk, out.sample_rate, monitor_rate)
+            monitor.write(chunk)
+        return
+    if voice_chunk is not None and not bypass:
+        out.write(voice_chunk)
 
 
 class BargeIn:

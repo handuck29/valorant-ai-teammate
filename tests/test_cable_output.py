@@ -9,7 +9,7 @@ import pytest
 from vat.audio.mixer import CableOutput
 
 
-def _fake_sd(attempts, fail_write=False, default_rate=44100.0):
+def _fake_sd(attempts, fail_write=False, default_rate=44100.0, flaky_write=False):
     mod = types.ModuleType("sounddevice")
 
     class OutputStream:
@@ -17,6 +17,7 @@ def _fake_sd(attempts, fail_write=False, default_rate=44100.0):
             attempts.append(samplerate)
             if samplerate == 48000:
                 raise RuntimeError("Invalid sample rate")
+            self._writes = 0
 
         def start(self):
             pass
@@ -24,6 +25,9 @@ def _fake_sd(attempts, fail_write=False, default_rate=44100.0):
         def write(self, data):
             if fail_write:
                 raise RuntimeError("device lost")
+            self._writes += 1
+            if flaky_write and self._writes == 1:
+                raise RuntimeError("transient glitch")
 
         def stop(self):
             pass
@@ -52,6 +56,17 @@ def test_write_error_does_not_raise(monkeypatch):
     out.start()
     out.write(np.zeros(480, dtype=np.float32))  # must not raise
     assert out.failed
+
+
+def test_write_success_clears_failed_after_transient_error(monkeypatch):
+    """A recovered stream must not stay 'failed' forever (report + auto-PTT)."""
+    monkeypatch.setitem(sys.modules, "sounddevice", _fake_sd([], flaky_write=True))
+    out = CableOutput("CABLE Input", sample_rate=44100)
+    out.start()
+    out.write(np.zeros(480, dtype=np.float32))
+    assert out.failed and out.error
+    out.write(np.zeros(480, dtype=np.float32))
+    assert not out.failed and out.error == ""
 
 
 def test_start_failure_raises_device_error(monkeypatch):

@@ -13,7 +13,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse
 from starlette.routing import Route
 
-from vat.config import AppConfig, save_config
+from vat.config import AppConfig, normalize_config, save_config
 from vat.pipeline.gate import Gate
 from vat.pipeline.session import CostMeter, Session
 
@@ -79,7 +79,7 @@ def _merge_into(target, values: dict) -> None:
 
 
 def _apply_config_update(cfg: AppConfig, payload: dict) -> None:
-    for section in ("api", "may", "audio", "gate", "ui", "draw"):
+    for section in ("api", "may", "audio", "ptt", "vision", "gate", "ui", "draw"):
         values = payload.get(section)
         if not isinstance(values, dict):
             continue
@@ -91,6 +91,7 @@ def _apply_config_update(cfg: AppConfig, payload: dict) -> None:
         _merge_into(getattr(cfg, section), values)
     if isinstance(payload.get("watchdog"), bool):
         cfg.watchdog = payload["watchdog"]
+    normalize_config(cfg)
 
 
 class TokenGuard(BaseHTTPMiddleware):
@@ -232,6 +233,11 @@ def create_app(state: AppState) -> Starlette:
                 "audio": state.audio_status,
                 "overlay": state.overlay_status,
                 "draw_enabled": bool(state.config.draw.enabled),
+                "vision_enabled": bool(state.config.vision.enabled),
+                "vision_model": state.config.vision.model,
+                "ptt_enabled": bool(state.config.ptt.enabled),
+                "ptt_key": state.config.ptt.key,
+                "monitor_cable": bool(state.config.audio.monitor_cable),
                 "lan_token_required": state.config.ui.allow_lan,
                 "last_error": state.last_error,
             }

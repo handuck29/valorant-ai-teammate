@@ -25,6 +25,23 @@ loopback_device = ""              # rỗng = thiết bị phát mặc định
 mic_device = ""                   # rỗng = mic mặc định
 cable_device = ""                 # rỗng = tự tìm CABLE Input
 sample_rate = 48000
+output_mode = "auto"              # auto | cable | speakers (quán net: speakers/auto)
+monitor_cable = true              # ở chế độ cable: phát luôn giọng May ra tai nghe để bạn nghe
+
+[ptt]
+enabled = false                   # tự giữ phím push-to-talk khi May nói (mặc định TẮT — vùng xám Riot)
+key = "V"                         # phím PTT trong game (A-Z, 0-9, F1-F24)
+max_hold_s = 20.0                 # tự nhả nếu giữ quá thời gian này
+tail_ms = 150                     # nhả trễ sau khi May nói xong
+
+[vision]
+enabled = false                   # xem màn hình on-demand (mặc định TẮT — vùng xám Riot/Vanguard)
+model = ""                        # rỗng = dùng chat_model (model đó phải có vision)
+detail = "auto"                   # auto | low | high
+max_width = 1280                  # cạnh dài tối đa của ảnh gửi đi (px)
+jpeg_quality = 80                 # chất lượng JPEG 30-95
+cooldown_s = 5.0                  # giãn cách tối thiểu giữa hai lần chụp
+max_per_match = 20                # tối đa lần xem mỗi trận (0 = không giới hạn)
 
 [gate]
 cooldown_s = 2.5
@@ -34,6 +51,12 @@ end_silence_s = 0.5
 max_utterance_s = 12.0
 vad_aggressiveness = 2
 energy_floor = 0.005
+
+[draw]
+enabled = false                   # overlay vẽ chữ/đồng hồ (mặc định TẮT — vùng xám Riot/Vanguard)
+font_size = 26
+x = -1                            # -1 = tự canh giữa
+y = -1                            # -1 = gần mép trên
 
 [ui]
 host = "127.0.0.1"

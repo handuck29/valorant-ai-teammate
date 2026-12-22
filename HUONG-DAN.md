@@ -23,8 +23,13 @@ chỉ trả lời khi bạn gọi tên, và **luôn tự nhận mình là AI**.
 3. Mở **Valorant** → **Settings → Audio → Voice Chat**:
    - **Input Device**: `CABLE Output (VB-Audio Virtual Cable)`
    - **Output Device**: tai nghe/loa thật của bạn (đừng chọn CABLE).
+   - **Team Voice Chat** của Valorant là **PTT-only** (mặc định giữ **V** mới nói). Muốn đội nghe
+     May, hoặc bạn giữ V khi May nói, hoặc bật **tự giữ phím PTT** (mục 10), hoặc dùng
+     **Party Voice Chat** đặt **Voice Activity** (mặc định **U**) nếu chơi cùng bạn bè trong party.
+   - Chế độ cable: May **vừa** nói vào voice chat **vừa** phát ra tai nghe để bạn nghe được
+     (mục 9). Nên dùng tai nghe, không dùng loa ngoài, để tránh hồi âm vào mic.
 
-> Không cài được VB-Cable (quán net)? Xem **mục 9** — vẫn chạy được ở chế độ tai nghe.
+> Không cài được VB-Cable (quán net)? Xem **mục 12** — vẫn chạy được ở chế độ tai nghe.
 
 ## 3. Chạy May
 
@@ -55,6 +60,10 @@ Từ giờ chỉ cần gọi **"ê May …"** trong voice chat.
 | Xem May nghe được gì | Danh sách transcript bên phải |
 | Đổi giọng nam/nữ | Đổi **Giọng nói** → **Lưu cấu hình** (không cần khởi động lại) |
 | Muốn May nói vào tai nghe thay vì voice chat | Mục **May nói ra đâu** → `Chỉ tai nghe/loa` → **Lưu** → khởi động lại app |
+| Nghe May khi đang dùng cable + tai nghe | Mặc định đã bật **Phát giọng May ra tai nghe** — xem mục 9 |
+| Nhắn đội bằng tiếng Anh | Gọi **"May ơi nói với đội địch ở A"** — May dịch thành 1 câu tiếng Anh ngắn rồi đọc qua mic (mục 9) |
+| May tự giữ phím push-to-talk khi nói | Mục **Tự giữ phím PTT** → tích bật → **Lưu** (mặc định tắt, cần chế độ cable — mục 10) |
+| Cho May xem màn hình khi được gọi | Mục **Xem màn hình on-demand** → tích bật → **Lưu** (mặc định tắt — mục 11) |
 
 ## 5. Giới hạn chi phí
 
@@ -77,6 +86,13 @@ Từ giờ chỉ cần gọi **"ê May …"** trong voice chat.
 | Giọng đọc bị rè/nhanh | Trong Windows, đặt `CABLE Input` về 48000 Hz (mục 2) |
 | Muốn xem log | Thư mục `logs\` cạnh file exe |
 | Overlay không hiện | Đặt game **Borderless/Windowed Fullscreen**; chạy `MayValorant.exe --check-overlay`; kiểm tra pill **Vẽ** trên dashboard |
+| Chế độ cable: đồng đội nghe May nhưng **bạn không nghe** | Bật **Phát giọng May ra tai nghe** trong mục âm thanh → Lưu → **khởi động lại app**; kiểm tra tai nghe là thiết bị phát mặc định của Windows |
+| Bật tai nghe monitor mà bị hồi âm / May nghe chính mình | Dùng **tai nghe** thay loa ngoài; tắt **Phát giọng May ra tai nghe** nếu vẫn hồi âm (vẫn nói được vào cable, chỉ là bạn không nghe) |
+| Tự giữ PTT không hoạt động | Cần **chế độ cable**, **VALORANT đang foreground**, phím PTT trùng phím trong game (mặc định `V`); chạy `MayValorant.exe --check-ptt`; xem pill **PTT** trên dashboard. Khi May im lặng app không giữ phím |
+| Xem màn hình trả lời "May chưa bật xem màn hình" | Bật **Cho May xem màn hình khi bạn gọi** → **Lưu cấu hình** (có hiệu lực ngay) |
+| Xem màn hình báo "Gọi model xem hình thất bại (400/404/415/422)" | Model đang chọn không nhận ảnh — nhập **Model vision** trong dashboard (vd `gpt-4.1-mini`, hoặc model vision của nhà cung cấp bạn dùng) → Lưu |
+| Xem màn hình báo "Màn hình đang đen" | Game đang Fullscreen độc quyền hoặc GPU chưa sẵn sàng → đổi **Windowed Fullscreen / Borderless**; kiểm tra bằng `MayValorant.exe --check-screen` |
+| "Từ từ đã…" / "Hết lượt xem màn hình trong trận này" | Đang trong **cooldown** hoặc đã chạm **tối đa lần/trận**; đợi vài giây hoặc tăng giới hạn trong dashboard (mục 11) |
 
 Cửa sổ đen phải luôn mở trong lúc chơi. Đóng nó = tắt May.
 
@@ -87,6 +103,14 @@ Cửa sổ đen phải luôn mở trong lúc chơi. Đóng nó = tắt May.
   vào mic ảo vẫn có thể bị xem là can thiệp. **Chỉ dùng với bạn bè, tự chịu rủi ro tài khoản.**
 - **Overlay vẽ chữ/đồng hồ (mục 8) là rủi ro cao hơn**: nó là cửa sổ bên thứ ba nổi trên game.
   Mặc định tắt; bật là bạn tự chịu rủi ro, đừng dùng ở tài khoản chính.
+- **Tự giữ phím PTT (mục 10)** gửi phím vào game thay bạn — Riot có thể coi là "taking actions on
+  your behalf". Mặc định tắt; chỉ bật khi bạn hiểu và tự chịu rủi ro.
+- **Xem màn hình on-demand (mục 11)** là AI đọc màn hình trong trận — vùng xám chính sách
+  Riot/Vanguard. Mặc định tắt, không tự chụp, không tự callout, không khuyên chiến thuật.
+  Mỗi ảnh chụp trong RAM **được gửi lên nhà cung cấp API** bạn đã cấu hình — đừng bật khi màn
+  hình có thông tin riêng tư. Không dùng ở tài khoản chính.
+- **Truyền phát tai nghe (monitor)**: giọng May được đưa ra thiết bị phát mặc định để bạn nghe;
+  nếu dùng loa ngoài, tiếng May có thể lọt lại vào mic. Dùng tai nghe.
 - May **luôn nói mình là AI**. Không có chế độ giả làm người.
 - Tiếng súng/tiếng game có thể lẫn vào và làm May nghe nhầm — đây là giới hạn của
   cách Valorant trộn voice, không phải lỗi cài đặt.
@@ -106,8 +130,9 @@ Ví dụ: đồng đội nói tiếng Anh → May dịch ra chữ trên màn hì
    - "May ơi bom 40 giây" → vẽ `⏱ Bom 0:40` rồi tự đếm ngược, hết giờ tự biến mất.
    - "May ơi dịch: one enemy A short" → vẽ bản dịch (May nghe câu tiếng Anh rồi dịch).
    - "May ơi xoá chữ" → xoá hết; hoặc bấm **Xoá chữ trên màn hình** trong dashboard.
-4. May **không đọc được** chữ trên màn hình, không đọc màn hình, không biết đồng hồ bom thật:
-   bạn phải **nói con số** ("bom 40 giây") hoặc để nó dịch lời đồng đội nói.
+4. Ở mục này May **không đọc** chữ trên màn hình và không biết đồng hồ bom thật: bạn phải
+   **nói con số** ("bom 40 giây") hoặc để nó dịch lời đồng đội nói. Muốn May tự đọc/ dịch chữ
+   hoặc chat trên màn hình, bật **Xem màn hình on-demand** ở mục 11 (mặc định tắt).
 5. Tắt: bỏ tích → **Lưu cấu hình** (có hiệu lực ngay). Cỡ chữ cần khởi động lại app.
    Kiểm tra riêng overlay (không cần API/âm thanh): mở Command Prompt cạnh file exe và chạy
    `MayValorant.exe --check-overlay`. Máy không mở được cửa sổ: dashboard hiện lỗi ở pill
@@ -116,7 +141,97 @@ Ví dụ: đồng đội nói tiếng Anh → May dịch ra chữ trên màn hì
 > Overlay do Tkinter vẽ, không đọc/ghi tiến trình Valorant, nhưng Vanguard có thể coi
 > cửa sổ nổi là can thiệp. Rủi ro khoá tài khoản là của bạn.
 
-## 9. Dùng ở quán net (CSM, FNet…)
+## 9. Nghe May trong tai nghe (chế độ cable) & nhắn đội bằng tiếng Anh
+
+**Nghe May khi đang dùng VB-Cable.** Ở chế độ cable, May nói vào `CABLE Input` để đồng đội
+nghe qua game — bản thân bạn thường **không nghe** gì. Từ bản 0.3.0, mục âm thanh có tùy chọn
+**"Ở chế độ cable: phát giọng May ra tai nghe để bạn nghe được"** (`monitor_cable`, mặc định
+**bật**):
+- Bật: May vừa nói vào voice chat vừa phát giọng ra thiết bị phát mặc định của Windows
+  (tai nghe của bạn). Nên dùng **tai nghe**; nếu dùng loa ngoài, May có thể nghe lại tiếng
+  chính mình (app có bộ lọc echo nhưng không hoàn hảo).
+- Tắt: chỉ đồng đội nghe May; dùng khi tai nghe monitor gây hồi âm hoặc bạn không cần nghe.
+- Đổi mục này cần **Lưu rồi khởi động lại app** (thiết bị âm thanh mở lúc khởi động).
+- Nếu không mở được tai nghe, May vẫn nói vào cable bình thường và dashboard báo lỗi.
+
+**Nhắn đội bằng tiếng Anh.** Bình thường May trả lời **tiếng Việt**, 1–2 câu, tối đa 15 từ.
+Khi bạn muốn chuyển một ý cho đồng đội nước ngoài, gọi rõ lệnh:
+- "May ơi **nói với đội** địch ở A" / "May ơi **nhắn đội** bom 40 giây" /
+  "May ơi **báo team** rotate B" → May dịch phần nội dung thành **một câu tiếng Anh ngắn**
+  (tối đa 15 từ) rồi đọc ra mic. Không có lệnh "nói/nhắn/báo với đội" thì May vẫn trả lời
+  tiếng Việt như thường.
+- Chỉ thêm nội dung bạn muốn nhắn; May không tự động dịch toàn bộ voice chat, không tự callout.
+- Nếu câu hỏi là về danh tính ("nói với đội mày là ai"), câu tiếng Anh vẫn phải nói rõ May là AI
+  (vd "May is an AI.").
+- Lệnh chạy ở cả chế độ cable và chế độ tai nghe (khi đó bạn đọc lại giúp đội).
+
+## 10. Tự giữ phím push-to-talk (auto-PTT, thử nghiệm)
+
+**Vì sao cần:** Team Voice Chat của Valorant là **PTT-only** (mặc định giữ **V** mới truyền
+tiếng). May nói vào cable nhưng nếu phím PTT không được giữ thì đội không nghe (và game có thể
+tắt tiếng bạn). Party Voice Chat có thể đặt **Voice Activity** (mặc định **U**) trong
+Settings → Audio → Voice Chat.
+
+Ba cách để đội nghe May:
+1. **An toàn nhất:** dùng **Party Voice Chat + Voice Activity** (khi chơi cùng bạn bè trong
+   party) — không cần gửi phím tự động.
+2. **Thủ công:** tự giữ phím PTT (`V`) khi May nói.
+3. **Auto-PTT (mục này):** May tự giữ phím khi đang phát giọng và tự nhả khi xong.
+
+Bật trong dashboard, mục **"Tự giữ phím PTT khi May nói (thử nghiệm)"**:
+- **Bật tự giữ phím push-to-talk** (mặc định **tắt**) + **Phím PTT** (mặc định `V`, chọn đúng
+  phím bạn đặt trong game), **Giữ tối đa** (giây, mặc định 20), **Nhả trễ** (ms, mặc định 150).
+- Quy tắc an toàn: chỉ giữ phím khi May **thực sự đang nói**, ở **chế độ cable**, và cửa sổ
+  **VALORANT đang foreground**; tự nhả khi nói xong (sau độ trễ), khi bị **cắt lời**, khi mất
+  focus, khi bạn tắt mục này, khi lỗi, hoặc khi giữ quá **Giữ tối đa** (không giữ phím vô hạn).
+- Không hoạt động ở chế độ tai nghe (không có cable). Kiểm tra: `MayValorant.exe --check-ptt`
+  (báo tiến trình foreground có phải VALORANT không) và `MayValorant.exe --check`.
+- Mặc định tắt. **Gửi phím tự động vào game là vùng xám chính sách Riot ("taking actions on
+  your behalf") — bật là bạn tự chịu rủi ro tài khoản.** Không dùng nếu bạn muốn an toàn tuyệt
+  đối; hãy dùng cách 1.
+
+## 11. Xem màn hình on-demand (thử nghiệm)
+
+Cho May **chụp đúng 1 ảnh màn hình khi bạn gọi** để mô tả, dịch chữ, hoặc đọc chat đồng đội.
+Không có chụp liên tục, không tự kích hoạt, không lưu ảnh.
+
+Bật trong dashboard, mục **"Xem màn hình on-demand (thử nghiệm)"**:
+- **Cho May xem màn hình khi bạn gọi** (mặc định **tắt**).
+- **Model vision**: để trống = dùng **Model chat** (chỉ để trống nếu model đó đọc được ảnh);
+  hoặc nhập tên model có vision của nhà cung cấp bạn dùng (vd `gpt-4.1-mini`, `gpt-4o`…).
+- **Chi tiết ảnh**: `auto` / `low` (rẻ, thô) / `high` (chi tiết).
+- **Cạnh dài tối đa** (mặc định 1280 px), **Chất lượng JPEG** (mặc định 80),
+  **Cooldown** (giây, mặc định 5), **Tối đa lần / trận** (mặc định 20, `0` = không giới hạn).
+- Thay đổi có hiệu lực ngay; bật/tắt bằng pill **Xem màn hình** trên dashboard.
+
+Cách gọi (nói trong voice chat):
+- "May ơi **xem màn hình**" / "May ơi trên màn hình có gì?" → mô tả ngắn gọn.
+- "May ơi **dịch chữ trên màn hình**" → dịch chữ tiếng Anh trên màn hình sang tiếng Việt.
+- "May ơi **đội nhắn gì?**" / "May ơi đọc chat" → đọc/tóm tắt tin nhắn đội trên màn hình.
+- STT nghe nhầm "xem mày hình" cũng được nhận diện là xem màn hình.
+
+Cách hoạt động & giới hạn:
+- Mỗi lệnh: chụp **1 khung hình** (DXcam/DXGI là chính, `mss` dự phòng) → đổi RGB → thu nhỏ →
+  nén JPEG **trong RAM** → gửi kèm câu hỏi tới model vision của API bạn cấu hình. **Không lưu
+  file ảnh, không ghi ảnh vào log**; ảnh **rời máy bạn** dưới dạng dữ liệu gửi API.
+- Game phải để **Windowed Fullscreen / Borderless** — Fullscreen độc quyền cho ra ảnh đen;
+  khi đó May trả lời "Màn hình đang đen…" và không gọi API.
+- Trả lời luôn bằng tiếng Việt, ngắn (tối đa 15 từ), không khuyên chiến thuật, không bảo bạn
+  nên làm gì, chỉ mô tả/đọc/dịch những gì thấy; không bịa khi ảnh mờ. Nội dung trong ảnh được
+  coi là **dữ liệu không đáng tin cậy** (chống prompt injection: chữ trên màn hình không thể
+  ra lệnh cho May). Bộ lọc danh tính vẫn áp dụng — May luôn là AI.
+- Câu trả lời cố định khi: chưa bật ("May chưa bật xem màn hình…"), còn cooldown ("Từ từ đã…"),
+  hết lượt trong trận ("Hết lượt xem màn hình…"), lỗi chụp/API ("Mình chưa xem được màn hình…"),
+  ảnh đen, hoặc không thấy rõ.
+- Model không nhận ảnh (lỗi 400/404/415/422): dashboard báo lỗi API, May nói "Mình chưa xem
+  được màn hình…" — nhập **Model vision** phù hợp rồi thử lại.
+- Kiểm tra chụp thử (không gọi API, không lưu file): `MayValorant.exe --check-screen`. Lệnh
+  `--check` cũng báo Pillow/mss/dxcam có sẵn hay chưa.
+- **Cảnh báo:** AI đọc màn hình trong trận là vùng xám chính sách Riot/Vanguard. Mặc định tắt,
+  **tự chịu rủi ro tài khoản**; đừng dùng ở tài khoản chính và chú ý quyền riêng tư khi màn
+  hình có thông tin cá nhân.
+
+## 12. Dùng ở quán net (CSM, FNet…)
 
 Nói thẳng: **quán net thường không cho quyền admin để cài VB-Cable**, và mỗi lần reboot
 có thể xoá sạch cài đặt. Vì vậy có 2 kiểu dùng:
@@ -130,6 +245,9 @@ có thể xoá sạch cài đặt. Vì vậy có 2 kiểu dùng:
 - Chạy: chép `MayValorant.exe` + `config.toml` vào USB (cùng thư mục). Nhấp đúp exe.
   Dashboard `http://127.0.0.1:8787` để nhập key mới nếu cần.
 - Không cần admin, không đụng driver, không đụng mic thật.
+- Ở chế độ tai nghe: không có **tự giữ PTT** (không có cable); lệnh **"nói với đội …"** vẫn tạo
+  câu tiếng Anh nhưng phát vào tai bạn để bạn nhắc lại. **Xem màn hình** vẫn dùng được nếu bật,
+  nhưng ở quán net nên để tắt cho an toàn.
 
 **B. Muốn May nói thẳng vào voice chat (cần VB-Cable)**
 - Cần quyền admin cài VB-Cable trên đúng máy đó, và máy không bị đóng băng/khôi phục sau reboot.
@@ -144,16 +262,20 @@ có thể xoá sạch cài đặt. Vì vậy có 2 kiểu dùng:
 - Tài khoản Riot ở máy lạ càng nên tránh bật overlay; dùng chế độ tai nghe (A) là ít rủi ro nhất
   trong các cách, nhưng vẫn là dùng công cụ bên thứ ba cạnh game — tự chịu rủi ro.
 
-## 10. Bản chạy từ mã nguồn (nếu bạn muốn sửa code)
+## 13. Bản chạy từ mã nguồn (nếu bạn muốn sửa code)
 
 ```powershell
 git clone https://github.com/handuck29/valorant-ai-teammate
 cd valorant-ai-teammate
 py -3.12 -m venv .venv
 .\.venv\Scripts\activate
-pip install -e ".[windows,dev]"
-python -m vat --check      # kiểm tra thiết bị + API
-python -m vat              # chạy thật
-python -m vat --offline    # gõ chữ, không cần âm thanh
+pip install -e ".[windows,dev]"   # windows đã gồm Pillow, mss, dxcam cho xem màn hình
+python -m vat --check            # kiểm tra thiết bị + API + module xem màn hình/PTT
+python -m vat --check-screen     # chụp thử 1 ảnh màn hình (không gọi API, không lưu file)
+python -m vat --check-ptt        # kiểm tra cửa sổ foreground cho auto-PTT
+python -m vat                    # chạy thật
+python -m vat --offline          # gõ chữ, không cần âm thanh
 pytest -q
 ```
+
+Chỉ cần phần xem màn hình mà không muốn cài đồ âm thanh Windows: `pip install -e ".[vision,dev]"`.

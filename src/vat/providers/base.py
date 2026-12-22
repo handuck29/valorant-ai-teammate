@@ -30,4 +30,13 @@ class Provider(Protocol):
 
     def chat(self, messages: list[dict]) -> str: ...
 
+    def chat_image(
+        self,
+        messages: list[dict],
+        image_jpeg: bytes,
+        *,
+        model: str = "",
+        detail: str = "auto",
+    ) -> str: ...
+
     def speak(self, text: str, *, voice: str) -> Iterator[bytes]: ...

@@ -4,6 +4,21 @@ App Windows nhỏ chạy cạnh Valorant: nghe voice chat của đội, lắng n
 (hoặc tên nhân vật, nickname của bạn), trả lời bằng giọng tiếng Việt phát thẳng qua mic ảo.
 May **luôn tự nhận mình là AI**.
 
+**Mới ở v0.3.0**
+- **Nghe May trong tai nghe ở chế độ cable** (`monitor_cable`, mặc định bật): giọng May vừa vào
+  voice chat vừa phát ra tai nghe để bạn nghe được.
+- **Nhắn đội bằng tiếng Anh:** "May ơi nói với đội địch ở A" → May dịch thành một câu tiếng Anh
+  ngắn (≤15 từ) rồi đọc qua mic; câu trả lời thường vẫn là tiếng Việt.
+- **Tự giữ phím PTT (thử nghiệm, mặc định tắt):** chỉ giữ khi May đang nói + VALORANT foreground
+  + chế độ cable; tự nhả khi xong/cắt lời/lỗi/quá hạn. Team Voice Chat của Valorant là PTT-only
+  (mặc định `V`); Party Voice Chat có thể đặt Voice Activity (mặc định `U`). Gửi phím tự động là
+  vùng xám chính sách Riot — **tự chịu rủi ro**, mặc định tắt.
+- **Xem màn hình on-demand (thử nghiệm, mặc định tắt):** "May ơi xem màn hình", "May ơi dịch chữ
+  trên màn hình", "May ơi đội nhắn gì?" → chụp đúng 1 ảnh trong RAM, gửi model vision của API
+  bạn cấu hình, trả lời tiếng Việt ngắn. Không chụp liên tục, không lưu ảnh, không tự callout,
+  không khuyên chiến thuật; cần game để Windowed Fullscreen/Borderless. Ảnh **rời máy bạn** dưới
+  dạng request API — vùng xám Riot/Vanguard, **tự chịu rủi ro**.
+
 ## Yêu cầu
 
 - Windows 10/11, Valorant trên PC.
@@ -29,6 +44,8 @@ pip install -e ".[windows]"
 ## Chạy
 
 1. Mở Valorant, vào **Settings → Audio → Voice Chat → Input Device** chọn `CABLE Output (VB-Audio Virtual Cable)`.
+   Team Voice Chat là **PTT-only** (mặc định `V`): giữ `V` khi May nói, bật **tự giữ phím PTT**
+   trên dashboard, hoặc dùng Party Voice Chat đặt **Voice Activity** (mặc định `U`).
 2. Mở terminal trong thư mục dự án, chạy:
    ```powershell
    .\.venv\Scripts\activate
@@ -40,6 +57,8 @@ pip install -e ".[windows]"
 5. Bấm **Bắt đầu trận** để May chào và tự giới thiệu. Gọi "ê May …" để May trả lời.
 
 Kiểm tra thiết bị trước khi chơi: `python -m vat --check` (hoặc `python scripts/setup_check.py`).
+Kiểm tra riêng: `python -m vat --check-screen` (chụp thử 1 ảnh, không gọi API, không lưu file)
+và `python -m vat --check-ptt` (cửa sổ foreground cho auto-PTT).
 
 Muốn thử không cần âm thanh: `python -m vat --offline` (gõ chữ như đồng đội nói).
 
@@ -48,6 +67,14 @@ Muốn thử không cần âm thanh: `python -m vat --offline` (gõ chữ như �
 - Nghe **2 nguồn**: tiếng game (loopback WASAPI) + mic thật của bạn.
 - Cắt câu bằng VAD, gửi STT → kiểm tra có gọi tên May không → LLM trả JSON → bộ lọc danh tính → TTS stream.
 - Trộn mic thật + giọng May vào `CABLE Input`; Valorant chọn `CABLE Output` làm mic.
+  Ở chế độ cable, giọng May còn được phát ra tai nghe (monitor) để bạn nghe; bộ lọc echo/loopback
+  tự bỏ qua tiếng May vọng lại. Không có VB-Cable (quán net): May chỉ nói ra tai nghe, mic thật
+  không bị đụng tới.
+- Lệnh rõ **"nói/nhắn/báo với đội …"** đi đường riêng: LLM dịch nội dung thành 1 câu tiếng Anh
+  ngắn; câu trả lời khác vẫn tiếng Việt.
+- **Xem màn hình** (nếu bật): lệnh "xem màn hình / trên màn hình có gì / dịch chữ / đội nhắn gì"
+  → chụp 1 ảnh (DXcam DXGI, fallback mss) → resize + JPEG trong RAM → `image_url` gửi model vision.
+  Có cooldown, hạn mức mỗi trận, câu trả lời cố định khi tắt/lỗi/ảnh đen; prompt chống injection.
 - Nếu API thiếu endpoint STT/TTS: tự chuyển sang bản cục bộ — `faster-whisper` (STT) và `edge-tts` + `ffmpeg` (TTS). Hai thứ này **không cài sẵn** trong `.[windows]`; muốn dùng thì chạy thêm:
   ```powershell
   pip install faster-whisper edge-tts
@@ -59,7 +86,9 @@ Muốn thử không cần âm thanh: `python -m vat --offline` (gõ chữ như �
 - **Tiếng súng lẫn vào:** Valorant không tách voice khỏi SFX nên app nghe chung một luồng. Đã lọc bằng VAD + bandpass + ngưỡng nhưng vẫn có thể sót.
 - **Riot không chính thức cho phép** phần mềm bên thứ ba can thiệp vào game. App không đọc bộ nhớ game, không auto-aim, mặc định không overlay, nhưng bơm tiếng vào mic ảo có thể bị xem là can thiệp. Chỉ dùng với bạn bè, tự chịu rủi ro tài khoản.
 - **Overlay vẽ chữ/đồng hồ bom** (tắt mặc định): cửa sổ Tkinter nổi, không đụng tiến trình game, nhưng là can thiệp bên thứ ba — rủi ro cao hơn, tự cân nhắc. Xem mục 8 trong [HUONG-DAN.md](HUONG-DAN.md).
-- **Quán net không có admin:** app tự chuyển sang chế độ tai nghe — May nói vào tai bạn, đồng đội không nghe, không cần cài VB-Cable. Muốn May nói vào voice chat vẫn cần VB-Cable + admin. Chi tiết mục 9 trong [HUONG-DAN.md](HUONG-DAN.md).
+- **Tự giữ phím PTT** (tắt mặc định, chỉ Windows + chế độ cable + VALORANT foreground): gửi phím vào game thay bạn, vùng xám chính sách Riot — tự chịu rủi ro. Chi tiết mục 10.
+- **Xem màn hình on-demand** (tắt mặc định): ảnh chụp trong RAM được gửi lên nhà cung cấp API bạn cấu hình; là AI đọc màn hình trong trận — vùng xám Riot/Vanguard, tự chịu rủi ro. Không lưu ảnh, không tự chụp/callout/khuyên chiến thuật. Chi tiết mục 11.
+- **Quán net không có admin:** app tự chuyển sang chế độ tai nghe — May nói vào tai bạn, đồng đội không nghe, không cần cài VB-Cable. Muốn May nói vào voice chat vẫn cần VB-Cable + admin. Chi tiết mục 12 trong [HUONG-DAN.md](HUONG-DAN.md).
 - **AI luôn tự nhận là AI** — không có chế độ giả làm người.
 - **Mic có thể mất khi app tắt đột ngột:** bật `watchdog = true` (mặc định) để tiến trình phụ giữ mic → cable. Nếu tắt watchdog mà app crash, đổi mic game về thiết bị thật.
 - **Không tự phát hiện round:** bấm "Round mới" trên dashboard để reset ngân sách nói; quên thì ngân sách tự nới theo thời gian.
@@ -69,9 +98,10 @@ Muốn thử không cần âm thanh: `python -m vat --offline` (gõ chữ như �
 
 ```
 src/vat/             # mã nguồn
-src/vat/audio/       # loopback, mic, VAD, mixer, echo guard, watchdog
-src/vat/pipeline/    # gate, identity guard, brain, session, orchestrator, STT/TTS
-src/vat/providers/   # OpenAI-compatible client + fake provider cho test
+src/vat/audio/       # loopback, mic, VAD, mixer, echo guard, watchdog, auto-PTT
+src/vat/pipeline/    # gate, identity guard, brain, relay, session, orchestrator, STT/TTS
+src/vat/providers/   # OpenAI-compatible client (chat + vision) + fake provider cho test
+src/vat/vision/      # xem màn hình on-demand: intent, capture (DXcam→mss), prompt, limiter
 src/vat/ui/          # dashboard Starlette + HTML thuần
 src/vat/pc_agent/    # PC Agent: cổng điều khiển cho trợ lý (cổng 8790, có token)
 scripts/             # setup_check.py, build_exe.ps1, run.bat, start_pc_agent.bat, pc_ctl.py
@@ -126,4 +156,5 @@ Không chạy agent khi đang ở trong trận Valorant nếu không cần — t
 .\scripts\build_exe.ps1
 ```
 
-Tạo `dist\MayValorant.exe` + vẫn cần file `config.toml` cạnh nó (hoặc để mặc định).
+Tạo `dist\MayValorant.exe` (đã gồm Pillow/mss/dxcam cho xem màn hình) + vẫn cần file `config.toml`
+cạnh nó (hoặc để mặc định). Bản `.exe` được build tự động trên GitHub Actions khi đẩy tag `v*`.

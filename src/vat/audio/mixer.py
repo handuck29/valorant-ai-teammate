@@ -120,6 +120,12 @@ class CableOutput:
         except Exception as exc:  # noqa: BLE001 - must not break the audio loop
             self.failed = True
             self.error = str(exc)
+            return
+        if self.failed:
+            # The stream is delivering frames again: let the dashboard report
+            # recovery and let auto-PTT re-arm for later replies.
+            self.failed = False
+            self.error = ""
 
     def stop(self) -> None:
         if self._stream is not None:

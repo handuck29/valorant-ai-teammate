@@ -46,6 +46,35 @@ class AudioConfig:
     # "cable" = bắt buộc VB-Cable, báo lỗi nếu thiếu
     # "speakers" = luôn nói ra tai nghe/loa, không bao giờ đụng vào mic
     output_mode: str = "auto"
+    # Ở chế độ cable: phát luôn giọng May ra tai nghe để chính bạn nghe được.
+    monitor_cable: bool = True
+
+
+@dataclass
+class PttConfig:
+    """Tự giữ phím push-to-talk khi May nói.
+
+    Team Voice Chat của Valorant là PTT-only; gửi phím tự động vào game là vùng
+    xám chính sách Riot nên mặc định TẮT, chỉ bật khi người dùng tự chịu rủi ro.
+    """
+
+    enabled: bool = False
+    key: str = "V"
+    max_hold_s: float = 20.0
+    tail_ms: int = 150
+
+
+@dataclass
+class VisionConfig:
+    """Xem màn hình on-demand: mỗi lần được gọi mới chụp 1 ảnh, không lưu ảnh."""
+
+    enabled: bool = False
+    model: str = ""  # rỗng = dùng chat_model
+    detail: str = "auto"  # auto | low | high
+    max_width: int = 1280
+    jpeg_quality: int = 80
+    cooldown_s: float = 5.0
+    max_per_match: int = 20
 
 
 @dataclass
@@ -82,6 +111,8 @@ class AppConfig:
     api: ApiConfig = field(default_factory=ApiConfig)
     may: MayConfig = field(default_factory=MayConfig)
     audio: AudioConfig = field(default_factory=AudioConfig)
+    ptt: PttConfig = field(default_factory=PttConfig)
+    vision: VisionConfig = field(default_factory=VisionConfig)
     gate: GateConfig = field(default_factory=GateConfig)
     ui: UiConfig = field(default_factory=UiConfig)
     draw: DrawConfig = field(default_factory=DrawConfig)
@@ -102,6 +133,69 @@ def _apply_section(target: Any, values: dict[str, Any]) -> None:
             setattr(target, key, value)
 
 
+def _flag(value: object, default: bool) -> bool:
+    return value if isinstance(value, bool) else default
+
+
+def _int_in(value: object, low: int, high: int, default: int) -> int:
+    if isinstance(value, bool):
+        return default
+    try:
+        number = int(float(value))
+    except (TypeError, ValueError, OverflowError):
+        return default
+    return max(low, min(high, number))
+
+
+def _float_in(value: object, low: float, high: float, default: float) -> float:
+    if isinstance(value, bool):
+        return default
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return default
+    if number != number:  # NaN
+        return default
+    return max(low, min(high, number))
+
+
+def normalize_hotkey(key: object) -> str | None:
+    """Accept A-Z, 0-9 or F1-F24 as a push-to-talk key; None when invalid."""
+    text = str(key or "").strip().upper()
+    if len(text) == 1 and text.isascii() and text.isalnum():
+        return text
+    if text.startswith("F") and text[1:].isdigit():
+        number = int(text[1:])
+        if 1 <= number <= 24:
+            return f"F{number}"
+    return None
+
+
+def normalize_config(cfg: AppConfig) -> AppConfig:
+    """Clamp values coming from TOML/dashboard so bad input cannot break the app."""
+    audio = cfg.audio
+    mode = str(audio.output_mode or "auto").strip().lower()
+    audio.output_mode = mode if mode in ("auto", "cable", "speakers") else "auto"
+    audio.monitor_cable = _flag(audio.monitor_cable, True)
+
+    ptt = cfg.ptt
+    ptt.enabled = _flag(ptt.enabled, False)
+    ptt.key = normalize_hotkey(ptt.key) or "V"
+    ptt.max_hold_s = _float_in(ptt.max_hold_s, 1.0, 60.0, 20.0)
+    ptt.tail_ms = _int_in(ptt.tail_ms, 0, 1000, 150)
+
+    vision = cfg.vision
+    vision.enabled = _flag(vision.enabled, False)
+    vision.model = str(vision.model or "").strip()
+    detail = str(vision.detail or "auto").strip().lower()
+    vision.detail = detail if detail in ("auto", "low", "high") else "auto"
+    vision.max_width = _int_in(vision.max_width, 320, 3840, 1280)
+    vision.jpeg_quality = _int_in(vision.jpeg_quality, 30, 95, 80)
+    vision.cooldown_s = _float_in(vision.cooldown_s, 0.0, 120.0, 5.0)
+    vision.max_per_match = _int_in(vision.max_per_match, 0, 500, 20)
+    return cfg
+
+
 def load_config(path: Path | None = None) -> AppConfig:
     """Load config from TOML, falling back to defaults for anything missing."""
     cfg = AppConfig()
@@ -109,7 +203,7 @@ def load_config(path: Path | None = None) -> AppConfig:
     if target.exists():
         with target.open("rb") as fh:
             raw = tomllib.load(fh)
-        for section in ("api", "may", "audio", "gate", "ui", "draw"):
+        for section in ("api", "may", "audio", "ptt", "vision", "gate", "ui", "draw"):
             values = raw.get(section)
             if isinstance(values, dict):
                 _apply_section(getattr(cfg, section), values)
@@ -118,7 +212,7 @@ def load_config(path: Path | None = None) -> AppConfig:
 
     if not cfg.api.api_key:
         cfg.api.api_key = os.environ.get("VAT_API_KEY", "")
-    return cfg
+    return normalize_config(cfg)
 
 
 def save_config(cfg: AppConfig, path: Path | None = None) -> Path:

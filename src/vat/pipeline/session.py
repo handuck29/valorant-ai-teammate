@@ -22,6 +22,8 @@ class Session:
         self._spoken: deque[float] = deque()
         self._last: float | None = None
         self.muted = False
+        # Tăng mỗi lần bấm "Bắt đầu trận" — dùng để reset hạn mức xem màn hình.
+        self.match_epoch = 0
 
     def set_muted(self, value: bool) -> None:
         self.muted = value
@@ -32,6 +34,7 @@ class Session:
     def begin_match(self) -> None:
         self._spoken.clear()
         self._last = None
+        self.match_epoch += 1
 
     def decide(self, now: float) -> Decision:
         if self.muted:

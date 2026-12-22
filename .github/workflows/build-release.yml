@@ -42,6 +42,10 @@ jobs:
             "--collect-all", "webrtcvad",
             "--collect-all", "edge_tts",
             "--collect-all", "imageio_ffmpeg",
+            "--collect-all", "PIL",
+            "--collect-all", "mss",
+            "--collect-all", "dxcam",
+            "--collect-all", "comtypes",
             "src/vat/__main__.py"
           )
           python -m PyInstaller @pyi
@@ -55,6 +59,13 @@ jobs:
           # Verifies Tkinter/Tcl/Tk and the overlay window are really bundled.
           & .\dist\MayValorant.exe --check-overlay | Out-Host
           if ($LASTEXITCODE -ne 0) { throw "exe --check-overlay failed: $LASTEXITCODE" }
+          # Vision/PTT smoke: informational only. A CI runner has no Valorant
+          # or interactive desktop, so a non-zero exit must not fail the build;
+          # these runs prove the modules import and report errors cleanly.
+          & .\dist\MayValorant.exe --check-screen | Out-Host
+          if ($LASTEXITCODE -ne 0) { Write-Warning "exe --check-screen exited $LASTEXITCODE (expected on headless CI)" }
+          & .\dist\MayValorant.exe --check-ptt | Out-Host
+          if ($LASTEXITCODE -ne 0) { Write-Warning "exe --check-ptt exited $LASTEXITCODE (expected without a foreground window)" }
 
       - name: Attach exe to release
         if: startsWith(github.ref, 'refs/tags/')

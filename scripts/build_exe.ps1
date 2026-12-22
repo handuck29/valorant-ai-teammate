@@ -23,6 +23,10 @@ $py = ".\.venv\Scripts\python.exe"
     --collect-all webrtcvad `
     --collect-all edge_tts `
     --collect-all imageio_ffmpeg `
+    --collect-all PIL `
+    --collect-all mss `
+    --collect-all dxcam `
+    --collect-all comtypes `
     src/vat/__main__.py
 
 Write-Host ""

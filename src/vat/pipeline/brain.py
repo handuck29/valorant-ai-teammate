@@ -8,7 +8,7 @@ from pathlib import Path
 
 from vat.pipeline.identity_guard import enforce_identity
 from vat.types import Reply
-from vat.util.text import cap_words, clean_for_speech
+from vat.util.text import cap_words, clean_for_speech, tokens
 
 DEFAULT_PERSONA = (
     "Bạn là May, một AI nói chuyện qua mic trong trận Valorant, chơi cùng một nhóm bạn.\n"
@@ -47,7 +47,7 @@ def load_persona(path: Path | None = None) -> str:
     return DEFAULT_PERSONA
 
 
-def _context_block(ctx: TurnContext, ai_name: str) -> str:
+def context_block(ctx: TurnContext, ai_name: str) -> str:
     lines = [f"Tên của bạn là {ai_name}."]
     if ctx.nickname:
         lines.append(f"Người đang chơi cùng bạn tên {ctx.nickname}.")
@@ -85,7 +85,7 @@ JSON_INSTRUCTION = (
 
 
 def build_messages(ctx: TurnContext, persona: str, ai_name: str) -> list[dict]:
-    system = f"{persona}\n\n{_context_block(ctx, ai_name)}\n\n{JSON_INSTRUCTION}"
+    system = f"{persona}\n\n{context_block(ctx, ai_name)}\n\n{JSON_INSTRUCTION}"
     messages: list[dict] = [{"role": "system", "content": system}]
     for heard, reply in ctx.history:
         messages.append({"role": "user", "content": heard})
@@ -94,7 +94,34 @@ def build_messages(ctx: TurnContext, persona: str, ai_name: str) -> list[dict]:
     return messages
 
 
-def _extract_json(raw: str) -> dict | None:
+RELAY_INSTRUCTION = (
+    "NHIỆM VỤ LẦN NÀY — NHẮN ĐỒNG ĐỘI BẰNG TIẾNG ANH:\n"
+    "- Người chơi vừa yêu cầu bạn nói/nhắn/báo với đội. Hãy dịch phần NỘI DUNG họ "
+    "muốn nhắn thành MỘT câu tiếng Anh ngắn, tự nhiên như callout trong Valorant "
+    "(tối đa 15 từ).\n"
+    "- KHÔNG dịch mệnh lệnh 'nói với đội'; chỉ dịch nội dung cần nhắn. Không thêm "
+    "lời chào, giải thích hay lời khuyên chiến thuật.\n"
+    "- Giữ nguyên tên gọi/map/vị trí (A, B, Mid...). Nếu người chơi hỏi danh tính "
+    "của bạn để nói với đội, câu tiếng Anh phải nói rõ bạn là AI (vd 'May is an AI').\n"
+    "- Nếu không có nội dung để nhắn, should_speak=false và say rỗng.\n"
+    '- Trả về DUY NHẤT một JSON object: {"say": "...", "should_speak": true, '
+    '"reason": "..."}, không markdown.'
+)
+
+
+def build_relay_messages(
+    ctx: TurnContext, persona: str, ai_name: str, heard: str | None = None
+) -> list[dict]:
+    """Messages for the explicit "tell the team ..." command (English output)."""
+    system = f"{persona}\n\n{context_block(ctx, ai_name)}\n\n{RELAY_INSTRUCTION}"
+    text = (heard if heard is not None else ctx.heard).strip() or "..."
+    return [
+        {"role": "system", "content": system},
+        {"role": "user", "content": text},
+    ]
+
+
+def extract_json_object(raw: str) -> dict | None:
     text = raw.strip()
     if text.startswith("```"):
         lines = [ln for ln in text.splitlines() if not ln.strip().startswith("```")]
@@ -117,7 +144,7 @@ def _extract_json(raw: str) -> dict | None:
 def parse_reply(raw: str, *, ai_name: str, is_identity_question: bool) -> Reply:
     from vat.draw.commands import parse_actions
 
-    obj = _extract_json(raw)
+    obj = extract_json_object(raw)
     draw: tuple = ()
     if obj is not None:
         say = str(obj.get("say", "") or "")
@@ -140,3 +167,48 @@ def parse_reply(raw: str, *, ai_name: str, is_identity_question: bool) -> Reply:
     # The identity prefix can push a long sentence over the word cap.
     say = cap_words(say, 20) if is_identity_question else cap_words(say, 15)
     return Reply(say=say, should_speak=should, reason=reason, draw=draw)
+
+
+def _english_identity_line(say: str, ai_name: str) -> str:
+    """Relay answers are English: never let the model deny being an AI there."""
+    name = (ai_name or "May").strip() or "May"
+    safe = f"{name} is an AI."
+    words = tokens(say)
+    name_ok = name.lower() in words
+    ai_ok = "ai" in words
+    pairs = {tuple(words[i : i + 2]) for i in range(max(0, len(words) - 1))}
+    triples = {tuple(words[i : i + 3]) for i in range(max(0, len(words) - 2))}
+    denial = (
+        "human" in words
+        or ("not", "ai") in pairs
+        or ("not", "an", "ai") in triples
+        or ("not", "a", "bot") in triples
+    )
+    if denial or not (name_ok and ai_ok):
+        return safe
+    return say
+
+
+def parse_relay_reply(
+    raw: str, *, ai_name: str, is_identity_question: bool
+) -> Reply:
+    """Parse the English relay answer; draws are ignored (voice relay only)."""
+    obj = extract_json_object(raw)
+    if obj is not None:
+        say = str(obj.get("say", "") or "")
+        should = bool(obj.get("should_speak", True))
+        reason = str(obj.get("reason", "") or "")
+    else:
+        say = raw
+        should = True
+        reason = "prose"
+
+    say = cap_words(clean_for_speech(say), 15)
+    if not say:
+        return Reply(say="", should_speak=False, reason=reason or "empty")
+
+    if is_identity_question:
+        say = _english_identity_line(say, ai_name)
+    else:
+        say = cap_words(say, 15)
+    return Reply(say=say, should_speak=should, reason=reason)

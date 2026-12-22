@@ -9,6 +9,8 @@ Dùng được cả khi đóng gói .exe (không phụ thuộc thư mục script
 from __future__ import annotations
 
 import argparse
+import importlib
+import sys
 import wave
 from pathlib import Path
 
@@ -108,6 +110,55 @@ def _record_loopback(seconds: float, out_path: Path) -> bool:
         return False
 
 
+def _probe_screen(cfg) -> None:
+    """Report screen-capture prerequisites without failing the main check."""
+    print("\n== Xem màn hình on-demand (thử nghiệm) ==")
+    for module, label, required in (
+        ("PIL", "Pillow (xử lý ảnh)", True),
+        ("mss", "mss (chụp dự phòng)", False),
+        ("dxcam", "dxcam (DXGI, chính)", False),
+    ):
+        try:
+            mod = importlib.import_module(module)
+            version = getattr(mod, "__version__", "")
+            _line(True, f"{label}: có{(' ' + str(version)) if version else ''}")
+        except Exception:  # noqa: BLE001 - missing optional module
+            if required:
+                _line(False, f"{label}: thiếu — cài: pip install -e \".[vision]\"")
+            else:
+                _line(True, f"{label}: chưa có (tùy chọn, dùng backend còn lại)")
+    if cfg.vision.enabled:
+        model = cfg.vision.model or "(dùng model chat — phải có vision)"
+        _line(
+            True,
+            f"Xem màn hình đang bật — model: {model}, detail={cfg.vision.detail}, "
+            f"tối đa {cfg.vision.max_per_match} lần/trận.",
+        )
+        print("   Game để Windowed Fullscreen/Borderless. Chụp thử: MayValorant.exe --check-screen")
+    else:
+        _line(True, "Xem màn hình đang tắt (mặc định — bật trong dashboard nếu muốn dùng).")
+    print("   Ảnh chỉ nằm trong RAM, gửi API khi bạn gọi; không tự chụp/callout. Tự chịu rủi ro Riot/Vanguard.")
+
+
+def _probe_ptt(cfg, *, platform: str | None = None) -> None:
+    """Report auto-PTT status; it is off by default and Windows-only."""
+    print("\n== Tự giữ phím PTT (thử nghiệm) ==")
+    if not cfg.ptt.enabled:
+        _line(True, "Tự giữ phím PTT đang tắt (mặc định — an toàn nhất).")
+        print("   Team Voice Chat là PTT-only (mặc định V); Party có thể đặt Voice Activity.")
+        return
+    if (platform or sys.platform) != "win32":
+        _line(False, "Tự giữ phím PTT chỉ hoạt động trên Windows.")
+        return
+    _line(
+        True,
+        f"Tự giữ phím PTT đang bật — phím {cfg.ptt.key}, giữ tối đa "
+        f"{cfg.ptt.max_hold_s:.0f}s, nhả trễ {cfg.ptt.tail_ms}ms.",
+    )
+    print("   Chỉ gửi phím khi May đang nói và VALORANT foreground; tự nhả khi xong/cắt lời/lỗi/quá hạn.")
+    print("   Cảnh báo: gửi phím tự động vào game là vùng xám chính sách Riot — tự chịu rủi ro.")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Kiểm tra môi trường May")
     parser.add_argument("--config", default=None)
@@ -151,6 +202,9 @@ def main(argv: list[str] | None = None) -> int:
     print("\n== API ==")
     api_ok, _detail = _probe_api(cfg)
     all_ok &= api_ok
+
+    _probe_screen(cfg)
+    _probe_ptt(cfg)
 
     print("\n== Ghi thử loopback ==")
     if args.skip_loopback or (not inputs and not outputs):

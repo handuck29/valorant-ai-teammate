@@ -56,7 +56,14 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
     from vat.audio.echo_guard import EchoGuard
     from vat.audio.mixer import CableOutput, Mixer, SpeakerOutput
     from vat.audio.player import VoicePlayer, resample_to
-    from vat.audio.runtime import BargeIn, TTSWorker, to_pcm16, voice_over_may
+    from vat.audio.runtime import (
+        BargeIn,
+        TTSWorker,
+        loopback_carries_may,
+        route_audio_block,
+        to_pcm16,
+        voice_over_may,
+    )
     from vat.audio.vad import Segmenter, bandpass, frame_energy
     from vat.draw.overlay import OverlayController
 
@@ -100,6 +107,7 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
         persona=persona,
         ai_name=ai_name,
         context_provider=context_provider,
+        config_provider=lambda: state.config,
     )
 
     loopback = LoopbackCapture(cfg.audio)
@@ -143,6 +151,23 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
     # The cable may have opened at its own rate (e.g. 44.1 kHz); everything
     # downstream must use the rate actually in use, not the config value.
     sample_rate = out.sample_rate
+    monitor = None
+    if cable_mode and cfg.audio.monitor_cable:
+        # Cable mode normally sends May only into the virtual cable, so the
+        # player hears nothing. Monitor to the default output (headphones) so
+        # the user hears the answer too; a missing headset must not stop the mic.
+        candidate = SpeakerOutput("", sample_rate=sample_rate)
+        try:
+            candidate.start()
+            monitor = candidate
+        except Exception as exc:  # noqa: BLE001 - cable is more important
+            state.note_error(
+                "Không phát được giọng May ra tai nghe (vẫn nói vào cable): "
+                f"{exc}"
+            )
+    loop_carries_may = loopback_carries_may(
+        cable_mode=cable_mode, monitor_cable=monitor is not None
+    )
     mixer = Mixer(sample_rate=sample_rate)
     block, stt_block, block_s = block_sizes(sample_rate)
     player = VoicePlayer(sample_rate=sample_rate, block=block)
@@ -150,6 +175,23 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
 
     worker = TTSWorker(tts, player, on_failed=report_error)
     worker.start()
+
+    ptt = None
+    if cable_mode:
+        # Created even while disabled so enabling it in the dashboard works
+        # without a restart; it reads state.config.ptt on every block.
+        try:
+            from vat.audio.ptt import PttController, WindowsPttBackend
+
+            ptt = PttController(
+                WindowsPttBackend(),
+                lambda: state.config.ptt,
+                on_error=report_error,
+            )
+        except Exception as exc:  # noqa: BLE001 - optional helper
+            ptt = None
+            if cfg.ptt.enabled:
+                state.note_error(f"Không bật được tự giữ phím PTT: {exc}")
     seg_loop = Segmenter(cfg.gate)
     seg_mic = Segmenter(cfg.gate)
     barge = BargeIn(threshold_s=0.3)
@@ -251,23 +293,27 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
             # May for >= 0.3 s → stop her immediately.
             ai_speaking = player.active
             loop_energy = frame_energy(loop_pcm)
-            if not cable_mode and (ai_speaking or loop_echo.is_echo(now)):
-                # In speaker mode the loopback also carries May's own voice.
+            if loop_carries_may and (ai_speaking or loop_echo.is_echo(now)):
+                # Speaker mode / cable monitor: the loopback carries May's voice.
                 loop_energy = 0.0
             voice = ai_speaking and voice_over_may(
                 mic_energy=frame_energy(mic_pcm),
                 loop_energy=loop_energy,
                 echo_active=echo.is_echo(now),
                 floor=cfg.gate.energy_floor,
-                speaker_mode=not cable_mode,
+                speaker_mode=loop_carries_may,
             )
             if barge.push(speaking=ai_speaking, voice=voice, dt=block_s):
                 worker.cancel()
+                if ptt is not None:
+                    ptt.cancel()
 
-            # Teammates come through loopback. In cable mode it never carries
-            # May's voice; in speaker mode it does, so skip while she talks.
+            # Teammates come through loopback. When the loopback also carries
+            # May (speaker mode or cable monitor), skip it while she talks.
             for utterance in seg_loop.push(loop_pcm):
-                if not cable_mode and (player.active or loop_echo.is_echo(time.monotonic())):
+                if loop_carries_may and (
+                    player.active or loop_echo.is_echo(time.monotonic())
+                ):
                     continue
                 send_to_stt(utterance, "loopback")
 
@@ -282,14 +328,29 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
             voice_chunk = player.next_chunk(block)
             if voice_chunk is not None:
                 echo.note_tts(block_s, time.monotonic())
-                if not cable_mode:
+                if loop_carries_may:
                     loop_echo.note_tts(block_s, time.monotonic())
-            if cable_mode:
-                mic_out = resample_to(mic_pcm, 16000, sample_rate)
-                out.write(mixer.mix(mic_out, voice_chunk))
-            elif voice_chunk is not None and not state.bypass:
-                # Never write the mic here: it would loop through the speakers.
-                out.write(voice_chunk)
+            if ptt is not None:
+                # Press before the first cable block so the game is already
+                # transmitting when May's voice arrives.
+                ptt.tick(
+                    speaking=(
+                        voice_chunk is not None
+                        and not state.bypass
+                        and not getattr(out, "failed", False)
+                    ),
+                    now=time.monotonic(),
+                )
+            route_audio_block(
+                cable_mode=cable_mode,
+                out=out,
+                monitor=monitor,
+                mixer=mixer,
+                mic_pcm=mic_pcm,
+                voice_chunk=voice_chunk,
+                bypass=state.bypass,
+                resample_to=resample_to,
+            )
 
             next_tick += block_s
             delay = next_tick - time.monotonic()
@@ -301,10 +362,14 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
         pass
     finally:
         mixer.set_bypass(True)
+        if ptt is not None:
+            ptt.release()
         worker.stop()
         overlay.stop()
         loopback.stop()
         mic.stop()
+        if monitor is not None:
+            monitor.stop()
         out.stop()
         _stop_watchdog(helper)
 
@@ -445,6 +510,7 @@ def run_offline(
                 nickname=cfg.may.nickname,
                 teammates=cfg.may.teammates,
             ),
+            config_provider=lambda: state.config if state is not None else cfg,
         )
     print("Gõ câu như đồng đội nói (vd 'ê may vào A đi'). 'exit' để thoát.")
 
@@ -528,6 +594,47 @@ def ensure_utf8_console() -> bool:
     return True
 
 
+def _run_check_screen() -> int:
+    """Capture one frame, print backend/size/bytes; never call the API or save."""
+    from vat.vision.capture import CaptureError, capture_screen_jpeg
+
+    try:
+        frame = capture_screen_jpeg(max_width=1280, quality=80)
+    except CaptureError as exc:
+        print(f"Không chụp được màn hình: {exc}", file=sys.stderr)
+        return 2
+    except Exception as exc:  # noqa: BLE001 - headless/VM can fail in many ways
+        print(f"Không chụp được màn hình: {exc}", file=sys.stderr)
+        return 2
+    print(
+        "Chụp màn hình OK — "
+        f"backend={frame.backend}, {frame.width}x{frame.height}, "
+        f"JPEG {len(frame.jpeg)} byte (ảnh chỉ nằm trong RAM, không lưu file)."
+    )
+    return 0
+
+
+def _run_check_ptt() -> int:
+    """Report the foreground process and whether SendInput is usable."""
+    try:
+        from vat.audio.ptt import (
+            WindowsPttBackend,
+            process_name_matches_valorant,
+        )
+
+        backend = WindowsPttBackend()
+        foreground = backend.foreground_process()
+    except Exception as exc:  # noqa: BLE001 - clear message on non-Windows
+        print(f"Không kiểm tra được PTT: {exc}", file=sys.stderr)
+        return 2
+    label = foreground or "(không đọc được tiến trình foreground)"
+    if process_name_matches_valorant(foreground):
+        print(f"Foreground: {label} — VALORANT đang foreground, SendInput sẵn sàng.")
+        return 0
+    print(f"Foreground: {label} — không phải VALORANT (hãy mở game rồi kiểm tra lại).")
+    return 0 if foreground else 2
+
+
 def main(argv: list[str] | None = None) -> int:
     ensure_utf8_console()
     argv = list(sys.argv[1:] if argv is None else argv)
@@ -550,7 +657,23 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="mở thử cửa sổ vẽ màn hình rồi thoát (không cần âm thanh/API)",
     )
+    parser.add_argument(
+        "--check-screen",
+        action="store_true",
+        help="chụp thử 1 ảnh màn hình rồi thoát (không gửi API, không lưu file)",
+    )
+    parser.add_argument(
+        "--check-ptt",
+        action="store_true",
+        help="kiểm tra cửa sổ foreground / SendInput cho tự giữ phím PTT",
+    )
     args = parser.parse_args(argv)
+
+    if args.check_screen:
+        return _run_check_screen()
+
+    if args.check_ptt:
+        return _run_check_ptt()
 
     if args.check_overlay:
         from vat.draw.model import Line
@@ -677,6 +800,7 @@ def _run_offline_mode(cfg: AppConfig, args) -> int:  # pragma: no cover
         persona=load_persona(),
         ai_name=ai_name,
         context_provider=context_provider,
+        config_provider=lambda: state.config,
     )
     from vat.draw.overlay import OverlayController
 

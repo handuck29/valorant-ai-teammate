@@ -213,3 +213,177 @@ def test_draw_and_output_mode_config_roundtrip(tmp_path):
         assert s["draw_enabled"] is True and "overlay" in s
         assert c.post("/api/draw/clear", json={}).json()["ok"] is True
     assert st.draw_clear_pending is True
+
+
+def test_v030_config_roundtrip(tmp_path):
+    c = _client(tmp_path)
+    pub = c.get("/api/config").json()
+    assert pub["audio"]["monitor_cable"] is True
+    assert pub["ptt"] == {
+        "enabled": False,
+        "key": "V",
+        "max_hold_s": 20.0,
+        "tail_ms": 150,
+    }
+    assert pub["vision"] == {
+        "enabled": False,
+        "model": "",
+        "detail": "auto",
+        "max_width": 1280,
+        "jpeg_quality": 80,
+        "cooldown_s": 5.0,
+        "max_per_match": 20,
+    }
+    r = c.post(
+        "/api/config",
+        json={
+            "audio": {"monitor_cable": False},
+            "ptt": {"enabled": True, "key": "b", "max_hold_s": 12, "tail_ms": 200},
+            "vision": {
+                "enabled": True,
+                "model": "vision-x",
+                "detail": "LOW",
+                "max_width": 1600,
+                "jpeg_quality": 70,
+                "cooldown_s": 3.5,
+                "max_per_match": 8,
+            },
+        },
+    )
+    assert r.status_code == 200
+    again = c.get("/api/config").json()
+    assert again["audio"]["monitor_cable"] is False
+    assert again["ptt"]["enabled"] is True and again["ptt"]["key"] == "B"
+    assert again["ptt"]["max_hold_s"] == 12.0 and again["ptt"]["tail_ms"] == 200
+    assert again["vision"]["enabled"] is True and again["vision"]["model"] == "vision-x"
+    assert again["vision"]["detail"] == "low"
+    assert again["vision"]["max_width"] == 1600
+    assert again["vision"]["jpeg_quality"] == 70
+    assert again["vision"]["cooldown_s"] == 3.5 and again["vision"]["max_per_match"] == 8
+    # Persisted on disk too.
+    from vat.config import load_config
+
+    disk = load_config(tmp_path / "c.toml")
+    assert disk.vision.enabled is True and disk.ptt.key == "B"
+    assert disk.audio.monitor_cable is False
+
+
+def test_v030_config_update_clamps_bad_values_and_keeps_api_key(tmp_path):
+    c = _client(tmp_path)
+    assert c.post("/api/config", json={"api": {"api_key": "sk-secret"}}).status_code == 200
+    r = c.post(
+        "/api/config",
+        json={
+            "ptt": {"key": "không hợp lệ", "max_hold_s": 999, "tail_ms": -10},
+            "vision": {
+                "detail": "ultra",
+                "max_width": 1,
+                "jpeg_quality": 999,
+                "cooldown_s": -5,
+                "max_per_match": 100000,
+            },
+            "api": {"api_key": ""},
+        },
+    )
+    assert r.status_code == 200
+    pub = c.get("/api/config").json()
+    assert pub["ptt"]["key"] == "V"
+    assert pub["ptt"]["max_hold_s"] == 60.0 and pub["ptt"]["tail_ms"] == 0
+    assert pub["vision"]["detail"] == "auto"
+    assert pub["vision"]["max_width"] == 320
+    assert pub["vision"]["jpeg_quality"] == 95
+    assert pub["vision"]["cooldown_s"] == 0.0
+    assert pub["vision"]["max_per_match"] == 500
+    assert pub["api"]["api_key_set"] is True and pub["api"]["api_key"] == ""
+    assert "sk-secret" not in c.get("/api/config").text
+
+
+def test_status_exposes_v030_fields(tmp_path):
+    c = _client(tmp_path)
+    body = c.get("/api/status").json()
+    assert body["vision_enabled"] is False and body["vision_model"] == ""
+    assert body["ptt_enabled"] is False and body["ptt_key"] == "V"
+    assert body["monitor_cable"] is True
+    c.post("/api/config", json={"ptt": {"enabled": True}, "vision": {"enabled": True, "model": "v"}})
+    body = c.get("/api/status").json()
+    assert body["ptt_enabled"] is True and body["vision_enabled"] is True
+    assert body["vision_model"] == "v"
+
+
+def test_dashboard_v030_controls_are_wired(tmp_path):
+    html = _client(tmp_path).get("/").text
+    for control in (
+        "monitorCable",
+        "visionBadge",
+        "visionEnabled",
+        "visionModel",
+        "visionDetail",
+        "visionMaxWidth",
+        "visionQuality",
+        "visionCooldown",
+        "visionMaxPerMatch",
+        "pttBadge",
+        "pttEnabled",
+        "pttKey",
+        "pttMaxHold",
+        "pttTail",
+    ):
+        assert f'id="{control}"' in html, control
+    # fill() and collect() both reference each input. Numeric inputs are read
+    # through num(id, fallback) in collect() so an empty field is never sent as 0.
+    numeric = {
+        "visionMaxWidth",
+        "visionQuality",
+        "visionCooldown",
+        "visionMaxPerMatch",
+        "pttMaxHold",
+        "pttTail",
+    }
+    for field in (
+        "monitorCable",
+        "visionEnabled",
+        "visionModel",
+        "visionDetail",
+        "visionMaxWidth",
+        "visionQuality",
+        "visionCooldown",
+        "visionMaxPerMatch",
+        "pttEnabled",
+        "pttKey",
+        "pttMaxHold",
+        "pttTail",
+    ):
+        count = html.count(f'$("{field}")') + (
+            html.count(f'num("{field}"') if field in numeric else 0
+        )
+        assert count >= 2, field
+    # Clearing a numeric field must fall back to the backend default, not 0
+    # (cooldown 0 / max_per_match 0 would mean unlimited vision).
+    for call in (
+        'num("visionMaxWidth", 1280)',
+        'num("visionQuality", 80)',
+        'num("visionCooldown", 5)',
+        'num("visionMaxPerMatch", 20)',
+        'num("pttMaxHold", 20)',
+        'num("pttTail", 150)',
+    ):
+        assert call in html, call
+    for badge in ("pttBadge", "visionBadge", "audioBadge"):
+        assert f'const {badge} = $("{badge}")' in html
+        assert f"{badge}.textContent" in html and f"{badge}.className" in html
+
+
+def test_dashboard_v030_warnings_are_present(tmp_path):
+    html = _client(tmp_path).get("/").text
+    assert "Windowed Fullscreen" in html
+    assert "tự chịu rủi ro tài khoản" in html
+    assert "PTT-only" in html and "Voice Activity" in html
+    assert "được gửi lên nhà cung cấp API" in html
+    assert "không lưu file" in html
+    assert "nói với đội" in html.lower()
+
+
+def test_dashboard_mentions_english_relay_command(tmp_path):
+    html = _client(tmp_path).get("/").text
+    assert "tiếng Anh" in html
+    assert "nhắn" in html.lower() or "nói với đội" in html.lower()

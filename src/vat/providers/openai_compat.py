@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import io
 import json
 import wave
@@ -55,6 +56,41 @@ def pcm_to_wav(pcm: bytes, sample_rate: int = 16000, channels: int = 1) -> bytes
         wf.setframerate(sample_rate)
         wf.writeframes(pcm)
     return buf.getvalue()
+
+
+def image_data_url(image_jpeg: bytes) -> str:
+    return "data:image/jpeg;base64," + base64.b64encode(image_jpeg).decode("ascii")
+
+
+def attach_image(
+    messages: list[dict], image_jpeg: bytes, *, detail: str = "auto"
+) -> list[dict]:
+    """Return a copy of `messages` with the image added to the last user turn.
+
+    OpenAI-compatible vision models expect the last user message's `content` to
+    be a list of parts: text plus `image_url` (data URL or http URL).
+    """
+    level = str(detail or "auto").strip().lower()
+    if level not in ("auto", "low", "high"):
+        level = "auto"
+    part = {
+        "type": "image_url",
+        "image_url": {"url": image_data_url(image_jpeg), "detail": level},
+    }
+    out = [dict(m) for m in messages]
+    for i in range(len(out) - 1, -1, -1):
+        if out[i].get("role") != "user":
+            continue
+        content = out[i].get("content", "")
+        if isinstance(content, list):
+            parts = list(content)
+        else:
+            parts = [{"type": "text", "text": str(content)}]
+        parts.append(part)
+        out[i] = {"role": "user", "content": parts}
+        return out
+    out.append({"role": "user", "content": [part]})
+    return out
 
 
 class OpenAICompatProvider:
@@ -156,6 +192,50 @@ class OpenAICompatProvider:
             return data["choices"][0]["message"]["content"] or ""
         except Exception as exc:
             raise self._fail("Gọi chat", exc) from exc
+
+    def chat_image(
+        self,
+        messages: list[dict],
+        image_jpeg: bytes,
+        *,
+        model: str = "",
+        detail: str = "auto",
+    ) -> str:
+        """Send one screenshot to a vision-capable chat model."""
+        self._require_key()
+        if not image_jpeg:
+            raise ProviderError("Không có ảnh để gửi cho model xem hình.")
+        chosen = (model or "").strip() or self.chat_model
+        payload = attach_image(messages, image_jpeg, detail=detail)
+        try:
+            resp = self._client.post(
+                self._url("/chat/completions"),
+                headers=self._headers(),
+                json={
+                    "model": chosen,
+                    "messages": payload,
+                    "temperature": 0.4,
+                    "max_tokens": 120,
+                },
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            self.last_usage = data.get("usage", {}) or {}
+            return data["choices"][0]["message"]["content"] or ""
+        except ProviderError:
+            raise
+        except Exception as exc:
+            if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code in (
+                400,
+                404,
+                415,
+                422,
+            ):
+                raise ProviderError(
+                    f"Gọi model xem hình thất bại ({exc.response.status_code}): có thể model "
+                    f"'{chosen}' không nhận ảnh — chọn model vision trong dashboard."
+                ) from exc
+            raise self._fail("Gọi model xem hình", exc) from exc
 
     def transcribe(
         self, pcm: bytes, *, language: str = "vi", prompt: str = ""

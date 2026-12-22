@@ -106,3 +106,196 @@ def test_setup_check_has_single_main_guard():
     from pathlib import Path
     src = (Path(setup_check.__file__)).read_text(encoding="utf-8")
     assert src.count('if __name__ == "__main__"') == 1
+
+
+def test_probe_screen_reports_optional_modules_and_disabled_state(capsys):
+    from vat.config import AppConfig
+
+    setup_check._probe_screen(AppConfig())
+    out = capsys.readouterr().out
+    assert "Xem màn hình" in out
+    assert "đang tắt" in out and "Riot/Vanguard" in out
+    assert "Pillow" in out and "mss" in out and "dxcam" in out
+
+
+def test_probe_screen_reports_enabled_model_and_hint(monkeypatch, capsys):
+    from vat.config import AppConfig
+
+    cfg = AppConfig()
+    cfg.vision.enabled = True
+    cfg.vision.model = "vision-x"
+    cfg.vision.detail = "low"
+    cfg.vision.max_per_match = 7
+    setup_check._probe_screen(cfg)
+    out = capsys.readouterr().out
+    assert "vision-x" in out and "detail=low" in out and "7 lần/trận" in out
+    assert "--check-screen" in out
+
+
+def test_probe_screen_flags_missing_pillow_as_failure(monkeypatch, capsys):
+    from vat.config import AppConfig
+
+    real_import = setup_check.importlib.import_module
+
+    def fake_import(name):
+        if name == "PIL":
+            raise ImportError("no PIL")
+        return real_import(name)
+
+    monkeypatch.setattr(setup_check.importlib, "import_module", fake_import)
+    setup_check._probe_screen(AppConfig())
+    out = capsys.readouterr().out
+    assert setup_check.FAIL in out and "Pillow" in out and 'pip install -e ".[vision]"' in out
+
+
+def test_probe_ptt_disabled_is_safe_by_default(capsys):
+    from vat.config import AppConfig
+
+    setup_check._probe_ptt(AppConfig(), platform="win32")
+    out = capsys.readouterr().out
+    assert "đang tắt" in out and "PTT-only" in out and "Voice Activity" in out
+    assert setup_check.FAIL not in out
+
+
+def test_probe_ptt_enabled_only_on_windows(capsys):
+    from vat.config import AppConfig
+
+    cfg = AppConfig()
+    cfg.ptt.enabled = True
+    setup_check._probe_ptt(cfg, platform="linux")
+    out = capsys.readouterr().out
+    assert setup_check.FAIL in out and "chỉ hoạt động trên Windows" in out
+
+    setup_check._probe_ptt(cfg, platform="win32")
+    out = capsys.readouterr().out
+    assert "đang bật" in out and "phím V" in out and "20s" in out
+    assert "rủi ro" in out and "foreground" in out
+
+
+def test_run_check_screen_success_prints_info_and_writes_nothing(monkeypatch, capsys, tmp_path):
+    import vat.__main__ as main_mod
+    import vat.vision.capture as capture_mod
+    from vat.vision.capture import ScreenFrame
+
+    calls = []
+
+    def fake_capture(**kwargs):
+        calls.append(kwargs)
+        return ScreenFrame(jpeg=b"\xff\xd8" + b"x" * 50 + b"\xff\xd9", width=1280, height=720, backend="fake")
+
+    monkeypatch.setattr(capture_mod, "capture_screen_jpeg", fake_capture)
+    monkeypatch.chdir(tmp_path)
+    code = main_mod._run_check_screen()
+    out = capsys.readouterr().out
+    assert code == 0
+    assert calls == [{"max_width": 1280, "quality": 80}]
+    assert "backend=fake" in out and "1280x720" in out and "không lưu file" in out
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_run_check_screen_capture_error_returns_2(monkeypatch, capsys):
+    import vat.__main__ as main_mod
+    import vat.vision.capture as capture_mod
+    from vat.vision.capture import CaptureUnavailable
+
+    def fail(**kwargs):
+        raise CaptureUnavailable("headless")
+
+    monkeypatch.setattr(capture_mod, "capture_screen_jpeg", fail)
+    code = main_mod._run_check_screen()
+    err = capsys.readouterr().err
+    assert code == 2 and "Không chụp được màn hình" in err and "headless" in err
+
+
+def test_run_check_screen_unexpected_error_returns_2(monkeypatch, capsys):
+    import vat.__main__ as main_mod
+    import vat.vision.capture as capture_mod
+
+    def boom(**kwargs):
+        raise RuntimeError("driver crash")
+
+    monkeypatch.setattr(capture_mod, "capture_screen_jpeg", boom)
+    code = main_mod._run_check_screen()
+    err = capsys.readouterr().err
+    assert code == 2 and "driver crash" in err
+
+
+class _FakeWinPtt:
+    foreground = ""
+
+    def __init__(self):
+        if isinstance(self.foreground, Exception):
+            raise self.foreground
+
+    def foreground_process(self):
+        return self.foreground
+
+
+def test_run_check_ptt_valorant_foreground(monkeypatch, capsys):
+    import vat.__main__ as main_mod
+    import vat.audio.ptt as ptt_mod
+
+    class Fake(_FakeWinPtt):
+        foreground = r"C:\Riot Games\VALORANT\live\VALORANT-Win64-Shipping.exe"
+
+    monkeypatch.setattr(ptt_mod, "WindowsPttBackend", Fake)
+    code = main_mod._run_check_ptt()
+    out = capsys.readouterr().out
+    assert code == 0 and "VALORANT đang foreground" in out and "SendInput" in out
+
+
+def test_run_check_ptt_other_foreground_and_empty(monkeypatch, capsys):
+    import vat.__main__ as main_mod
+    import vat.audio.ptt as ptt_mod
+
+    class Other(_FakeWinPtt):
+        foreground = r"C:\Windows\explorer.exe"
+
+    monkeypatch.setattr(ptt_mod, "WindowsPttBackend", Other)
+    code = main_mod._run_check_ptt()
+    out = capsys.readouterr().out
+    assert code == 0 and "không phải VALORANT" in out
+
+    class Empty(_FakeWinPtt):
+        foreground = ""
+
+    monkeypatch.setattr(ptt_mod, "WindowsPttBackend", Empty)
+    code = main_mod._run_check_ptt()
+    assert code == 2
+
+
+def test_run_check_ptt_non_windows_reports_clear_error(monkeypatch, capsys):
+    import vat.__main__ as main_mod
+    import vat.audio.ptt as ptt_mod
+
+    class Boom(_FakeWinPtt):
+        foreground = RuntimeError("Auto-PTT chỉ hoạt động trên Windows.")
+
+    monkeypatch.setattr(ptt_mod, "WindowsPttBackend", Boom)
+    code = main_mod._run_check_ptt()
+    err = capsys.readouterr().err
+    assert code == 2 and "Không kiểm tra được PTT" in err and "Windows" in err
+
+
+def test_cli_check_screen_and_ptt_dispatch_without_config(monkeypatch):
+    import vat.__main__ as main_mod
+
+    calls = []
+    monkeypatch.setattr(main_mod, "_run_check_screen", lambda: calls.append("screen") or 7)
+    monkeypatch.setattr(main_mod, "_run_check_ptt", lambda: calls.append("ptt") or 9)
+    assert main_mod.main(["--check-screen"]) == 7
+    assert main_mod.main(["--check-ptt"]) == 9
+    assert calls == ["screen", "ptt"]
+
+
+def test_cli_help_lists_v030_smoke_flags(capsys):
+    import vat.__main__ as main_mod
+
+    try:
+        main_mod.main(["--help"])
+        raise AssertionError("--help phải thoát bằng SystemExit")
+    except SystemExit as exc:
+        assert exc.code == 0
+    out = capsys.readouterr().out
+    assert "--check-screen" in out and "--check-ptt" in out
+    assert "không lưu" in out and "không gửi API" in out
