@@ -46,6 +46,25 @@ class TTSEngine:
             yield chunk
 
 
+def ffmpeg_path() -> str | None:
+    """Locate ffmpeg: PATH first, then the copy bundled with imageio-ffmpeg.
+
+    A packaged .exe has no ffmpeg on PATH, and requiring a separate install
+    would make the free TTS fallback silently useless.
+    """
+    import shutil
+
+    found = shutil.which("ffmpeg")
+    if found:
+        return found
+    try:
+        import imageio_ffmpeg
+
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return None
+
+
 def _edge_speak(text: str, voice: str) -> Iterator[bytes]:
     """Free fallback: edge-tts → MP3 → ffmpeg → PCM 24 kHz mono."""
     import subprocess
@@ -56,6 +75,13 @@ def _edge_speak(text: str, voice: str) -> Iterator[bytes]:
         raise ProviderError(
             "API không có TTS và chưa cài edge-tts. Cài bằng: pip install edge-tts"
         ) from exc
+
+    exe = ffmpeg_path()
+    if not exe:
+        raise ProviderError(
+            "API không có TTS và không tìm thấy ffmpeg để giải mã giọng edge-tts. "
+            "Cài bằng: pip install imageio-ffmpeg (hoặc cài ffmpeg vào PATH)."
+        )
 
     import asyncio
 
@@ -74,7 +100,7 @@ def _edge_speak(text: str, voice: str) -> Iterator[bytes]:
         return
     proc = subprocess.run(
         [
-            "ffmpeg", "-loglevel", "error", "-i", "pipe:0",
+            exe, "-loglevel", "error", "-i", "pipe:0",
             "-f", "s16le", "-acodec", "pcm_s16le", "-ac", "1", "-ar", "24000", "pipe:1",
         ],
         input=mp3,
