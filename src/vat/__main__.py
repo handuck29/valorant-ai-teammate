@@ -101,7 +101,6 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
 
     loopback = LoopbackCapture(cfg.audio)
     mic = MicCapture(cfg.audio)
-    mixer = Mixer(sample_rate=cfg.audio.sample_rate)
     echo = EchoGuard()
     outputs = list_output_devices()
     cable_device = (
@@ -110,15 +109,17 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
         or require_cable(outputs)
     )
     sample_rate = cfg.audio.sample_rate
-    block = int(sample_rate / 50)  # 20 ms at 48 kHz -> one cable block
-    stt_block = int(16000 / 50)  # 320 samples = 20 ms at 16 kHz
-    block_s = block / float(sample_rate)
     out = CableOutput(cable_device, sample_rate=sample_rate)
-    player = VoicePlayer(sample_rate=sample_rate, block=block)
 
     loopback.start()
     mic.start()
     out.start()
+    # The cable may have opened at its own rate (e.g. 44.1 kHz); everything
+    # downstream must use the rate actually in use, not the config value.
+    sample_rate = out.sample_rate
+    mixer = Mixer(sample_rate=sample_rate)
+    block, stt_block, block_s = block_sizes(sample_rate)
+    player = VoicePlayer(sample_rate=sample_rate, block=block)
     state.audio_status = "ok"
 
     worker = TTSWorker(tts, player, on_failed=report_error)
@@ -227,6 +228,8 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
                 if not echo.is_echo(time.monotonic()):
                     send_to_stt(utterance, "mic")
 
+            report_cable_failure(state, out)
+
             voice_chunk = player.next_chunk(block)
             if voice_chunk is not None:
                 echo.note_tts(block_s, time.monotonic())
@@ -279,6 +282,37 @@ def _apply_live_config(state: AppState, tts, orchestrator, provider=None) -> Non
             want = getattr(live.api, field)
             if getattr(provider, field, None) != want:
                 setattr(provider, field, want)
+
+
+def report_cable_failure(state: AppState, out, *, _flag: list[bool] | None = None) -> bool:
+    """Tell the user when the virtual cable drops, and when it comes back.
+
+    `CableOutput.write` swallows errors so the audio loop survives; without this
+    the mic would silently stop reaching teammates. Returns True when it just
+    announced a failure.
+    """
+    was_failed = state.__dict__.setdefault("_cable_failed", False)
+    if getattr(out, "failed", False):
+        if not was_failed:
+            state.__dict__["_cable_failed"] = True
+            state.note_error(
+                f"Mất CABLE Input — mic của bạn hiện không tới đồng đội "
+                f"({getattr(out, 'error', '') or 'lỗi thiết bị'}). "
+                "Kiểm tra VB-Cable rồi khởi động lại app."
+            )
+            return True
+        return False
+    if was_failed:
+        state.__dict__["_cable_failed"] = False
+        state.note_error("CABLE Input đã hoạt động lại, mic của bạn đã trở lại.")
+    return False
+
+
+def block_sizes(sample_rate: int) -> tuple[int, int, float]:
+    """One 20 ms block at the cable rate, and the matching 16 kHz STT block."""
+    rate = max(int(sample_rate), 8000)
+    block = int(rate / 50)
+    return block, int(16000 / 50), block / float(rate)
 
 
 def _spawn_watchdog(cfg: AppConfig, *, cable_device: str = ""):

@@ -46,30 +46,80 @@ class Mixer:
 
 
 class CableOutput:
-    """Writes the mixed stream into the virtual cable."""
+    """Writes the mixed stream into the virtual cable.
+
+    Two Windows realities this must survive:
+    - CABLE Input can be configured at 44.1 kHz in Sound Control Panel, so a
+      hard 48 kHz open fails.
+    - The cable can disappear mid-game (driver restart, USB unplug). A write
+      error must never propagate: that would kill the audio loop and with it
+      the user's own mic.
+    """
 
     def __init__(self, device: str, sample_rate: int = 48000) -> None:
         self.device = device
         self.sample_rate = sample_rate
         self._stream = None
+        self.failed = False
+        self.error = ""
 
-    def start(self) -> None:  # pragma: no cover - needs audio hardware
-        import sounddevice as sd
-
-        self._stream = sd.OutputStream(
-            samplerate=self.sample_rate,
+    def _open(self, sd, rate: int):
+        stream = sd.OutputStream(
+            samplerate=rate,
             channels=1,
             dtype="float32",
             blocksize=1024,
             device=self.device or None,
         )
-        self._stream.start()
+        stream.start()
+        return stream
 
-    def write(self, pcm: np.ndarray) -> None:  # pragma: no cover
+    def start(self) -> None:
+        from vat.audio.devices import DeviceError
+
+        try:
+            import sounddevice as sd
+        except Exception as exc:
+            raise DeviceError(
+                "Thiếu sounddevice. Chạy: pip install -e \".[windows]\""
+            ) from exc
+
+        rate = self.sample_rate
+        try:
+            self._stream = self._open(sd, rate)
+        except Exception as first_exc:
+            fallback = 0
+            try:
+                info = sd.query_devices(self.device or None, "output")
+                fallback = int(round(float(info.get("default_samplerate") or 0)))
+            except Exception:
+                fallback = 0
+            if not fallback or fallback == rate:
+                raise DeviceError(
+                    f"Không mở được '{self.device or 'thiết bị ra mặc định'}' "
+                    f"ở {rate} Hz: {first_exc}. Kiểm tra Sound Control Panel → "
+                    "CABLE Input → Advanced → Sample rate."
+                ) from first_exc
+            try:
+                self._stream = self._open(sd, fallback)
+                rate = fallback
+            except Exception as exc:
+                raise DeviceError(
+                    f"Không mở được '{self.device}' ở {self.sample_rate} Hz "
+                    f"lẫn {fallback} Hz: {exc}"
+                ) from exc
+        self.sample_rate = rate
+        self.failed = False
+
+    def write(self, pcm: np.ndarray) -> None:
         if self._stream is None:
             return
         data = np.asarray(pcm, dtype=np.float32).ravel().reshape(-1, 1)
-        self._stream.write(data)
+        try:
+            self._stream.write(data)
+        except Exception as exc:  # noqa: BLE001 - must not break the audio loop
+            self.failed = True
+            self.error = str(exc)
 
     def stop(self) -> None:
         if self._stream is not None:

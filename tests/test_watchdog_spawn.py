@@ -63,3 +63,12 @@ def test_spawn_watchdog_returns_none_on_failure(monkeypatch, tmp_path):
     monkeypatch.setattr(subprocess, "Popen", boom)
     cfg = load_config(tmp_path / "c.toml")
     assert main_mod._spawn_watchdog(cfg, cable_device="CABLE Input") is None
+
+
+def test_block_sizes_scale_with_cable_rate():
+    """If the cable opens at 44.1 kHz the block must still be 20 ms."""
+    for rate in (48000, 44100, 32000):
+        block, stt_block, block_s = main_mod.block_sizes(rate)
+        assert stt_block == 320
+        assert abs(block_s - 0.02) < 0.0005, (rate, block_s)
+        assert block == int(rate / 50)
