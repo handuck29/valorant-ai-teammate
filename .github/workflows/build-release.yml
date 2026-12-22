@@ -29,20 +29,22 @@ jobs:
       - name: Build exe
         shell: pwsh
         run: |
-          python -m PyInstaller `
-            --noconfirm --onefile `
-            --name MayValorant `
-            --paths src `
-            --add-data "src/vat/ui/static;vat/ui/static" `
-            --collect-submodules uvicorn `
-            --collect-submodules vat `
-            --collect-all pyaudiowpatch `
-            --collect-all sounddevice `
-            --collect-all soxr `
-            --collect-all webrtcvad `
-            --collect-all edge_tts `
-            --collect-all imageio_ffmpeg `
-            `src/vat/__main__.py`
+          $pyi = @(
+            "--noconfirm", "--onefile",
+            "--name", "MayValorant",
+            "--paths", "src",
+            "--add-data", "src/vat/ui/static;vat/ui/static",
+            "--collect-submodules", "uvicorn",
+            "--collect-submodules", "vat",
+            "--collect-all", "pyaudiowpatch",
+            "--collect-all", "sounddevice",
+            "--collect-all", "soxr",
+            "--collect-all", "webrtcvad",
+            "--collect-all", "edge_tts",
+            "--collect-all", "imageio_ffmpeg",
+            "src/vat/__main__.py"
+          )
+          python -m PyInstaller @pyi
 
       - name: Smoke test exe
         shell: pwsh
@@ -58,7 +60,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $tag = "${{ github.ref_name }}"
-          if (-not (gh release view $tag 2>$null)) {
+          $exists = gh release view $tag 2>$null
+          if (-not $exists) {
             gh release create $tag --title "May $tag" --generate-notes --prerelease
           }
           gh release upload $tag dist/MayValorant.exe --clobber
