@@ -37,6 +37,7 @@ class Provider(Protocol):
         *,
         model: str = "",
         detail: str = "auto",
+        max_tokens: int = 120,
     ) -> str: ...
 
     def speak(self, text: str, *, voice: str) -> Iterator[bytes]: ...

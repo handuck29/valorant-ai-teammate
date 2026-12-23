@@ -122,6 +122,21 @@ def test_chat_image_sends_model_messages_and_image_payload():
     assert p.last_usage == {"prompt_tokens": 900, "completion_tokens": 12}
 
 
+@pytest.mark.parametrize(
+    "value,expected", [(220, 220), (0, 1), (99999, 4096), ("x", 120), (None, 120)]
+)
+def test_chat_image_honours_and_clamps_max_tokens(value, expected):
+    seen = {}
+
+    def handler(req):
+        seen["body"] = json.loads(req.content)
+        return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+
+    p = _provider(handler)
+    assert p.chat_image(BASE_MESSAGES, JPEG, max_tokens=value) == "ok"
+    assert seen["body"]["max_tokens"] == expected
+
+
 def test_chat_image_empty_model_falls_back_to_chat_model():
     seen = {}
 

@@ -200,12 +200,18 @@ class OpenAICompatProvider:
         *,
         model: str = "",
         detail: str = "auto",
+        max_tokens: int = 120,
     ) -> str:
         """Send one screenshot to a vision-capable chat model."""
         self._require_key()
         if not image_jpeg:
             raise ProviderError("Không có ảnh để gửi cho model xem hình.")
         chosen = (model or "").strip() or self.chat_model
+        try:
+            budget = int(max_tokens)
+        except (TypeError, ValueError):
+            budget = 120
+        budget = max(1, min(4096, budget))
         payload = attach_image(messages, image_jpeg, detail=detail)
         try:
             resp = self._client.post(
@@ -215,7 +221,7 @@ class OpenAICompatProvider:
                     "model": chosen,
                     "messages": payload,
                     "temperature": 0.4,
-                    "max_tokens": 120,
+                    "max_tokens": budget,
                 },
             )
             resp.raise_for_status()

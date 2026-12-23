@@ -56,6 +56,11 @@ class DesktopBackend:
     def scroll(self, amount: int) -> str:
         raise DesktopError("Chưa có backend điều khiển")
 
+    def drag(
+        self, x1: int, y1: int, x2: int, y2: int, *, duration: float = 0.3
+    ) -> str:
+        raise DesktopError("Chưa có backend điều khiển")
+
     def release_all(self) -> None:
         return None
 
@@ -88,6 +93,11 @@ class UnsupportedDesktopBackend(DesktopBackend):
         raise DesktopError(self.reason)
 
     def scroll(self, amount: int) -> str:
+        raise DesktopError(self.reason)
+
+    def drag(
+        self, x1: int, y1: int, x2: int, y2: int, *, duration: float = 0.3
+    ) -> str:
         raise DesktopError(self.reason)
 
 
@@ -141,20 +151,63 @@ def key_vk(name: str) -> int:
 
 
 def _known_app_paths(app: str) -> list[Path]:
-    """Các đường dẫn cài đặt phổ biến cho Chrome/Edge khi không có trong PATH."""
+    """Các đường dẫn cài đặt phổ biến khi app không có trong PATH."""
     roots = [
         os.environ.get("ProgramFiles", ""),
         os.environ.get("ProgramFiles(x86)", ""),
         os.environ.get("LOCALAPPDATA", ""),
+        os.environ.get("APPDATA", ""),
     ]
+    office = "Microsoft Office/root/Office16"
     relative = {
         "chrome": [
             Path("Google/Chrome/Application/chrome.exe"),
             Path("Google/Chrome Beta/Application/chrome.exe"),
         ],
         "edge": [Path("Microsoft/Edge/Application/msedge.exe")],
+        "firefox": [
+            Path("Mozilla Firefox/firefox.exe"),
+            Path("Mozilla Firefox Beta/firefox.exe"),
+        ],
+        "brave": [
+            Path("BraveSoftware/Brave-Browser/Application/brave.exe"),
+        ],
+        "coccoc": [
+            Path("CocCoc/Browser/Application/browser.exe"),
+            Path("CocCoc/Browser/Application/coccoc.exe"),
+        ],
         "spotify": [Path("Microsoft/WindowsApps/Spotify.exe")],
         "discord": [Path("Discord/Update.exe")],
+        "zalo": [
+            Path("Programs/Zalo/Zalo.exe"),
+            Path("Zalo/Zalo.exe"),
+            Path("Zalo/zalo.exe"),
+        ],
+        "telegram": [
+            Path("Telegram Desktop/Telegram.exe"),
+            Path("Programs/Telegram Desktop/Telegram.exe"),
+        ],
+        "word": [
+            Path(office + "/WINWORD.EXE"),
+            Path("Microsoft Office/root/Office15/WINWORD.EXE"),
+        ],
+        "excel": [
+            Path(office + "/EXCEL.EXE"),
+            Path("Microsoft Office/root/Office15/EXCEL.EXE"),
+        ],
+        "powerpoint": [
+            Path(office + "/POWERPNT.EXE"),
+            Path("Microsoft Office/root/Office15/POWERPNT.EXE"),
+        ],
+        "outlook": [
+            Path(office + "/OUTLOOK.EXE"),
+            Path("Microsoft Office/root/Office15/OUTLOOK.EXE"),
+        ],
+        "vscode": [
+            Path("Programs/Microsoft VS Code/Code.exe"),
+            Path("Microsoft VS Code/Code.exe"),
+        ],
+        "vlc": [Path("VideoLAN/VLC/vlc.exe")],
     }.get(app, [])
     out: list[Path] = []
     for root in roots:
@@ -465,6 +518,40 @@ class WindowsDesktopBackend(DesktopBackend):
         with self._lock:
             self._mouse_event(self.MOUSEEVENTF_WHEEL, int(amount) * 120)
         return f"Đã cuộn {amount}"
+
+    def drag(
+        self, x1: int, y1: int, x2: int, y2: int, *, duration: float = 0.3
+    ) -> str:
+        self._check_point(x1, y1)
+        self._check_point(x2, y2)
+        try:
+            seconds = float(duration)
+        except (TypeError, ValueError):
+            seconds = 0.3
+        if seconds != seconds or seconds <= 0:
+            seconds = 0.3
+        seconds = max(0.05, min(2.0, seconds))
+        steps = max(2, min(120, int(round(seconds / 0.02))))
+        x1, y1, x2, y2 = int(x1), int(y1), int(x2), int(y2)
+        with self._lock:
+            if not self._user32.SetCursorPos(x1, y1):
+                raise DesktopError(f"Không di chuyển được con trỏ tới ({x1},{y1}).")
+            self._mouse_event(self.MOUSEEVENTF_LEFTDOWN)
+            self._down_buttons.add("left")
+            try:
+                time.sleep(0.02)
+                for i in range(1, steps + 1):
+                    x = int(round(x1 + (x2 - x1) * i / steps))
+                    y = int(round(y1 + (y2 - y1) * i / steps))
+                    if not self._user32.SetCursorPos(x, y):
+                        raise DesktopError(f"Không di chuyển được con trỏ tới ({x},{y}).")
+                    time.sleep(seconds / steps)
+            finally:
+                try:
+                    self._mouse_event(self.MOUSEEVENTF_LEFTUP)
+                finally:
+                    self._down_buttons.discard("left")
+        return f"Đã kéo từ ({x1},{y1}) tới ({x2},{y2})"
 
 
 def create_backend() -> DesktopBackend:

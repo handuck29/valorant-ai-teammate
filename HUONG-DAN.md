@@ -116,11 +116,14 @@ Cửa sổ đen phải luôn mở trong lúc chơi. Đóng nó = tắt May.
   Riot/Vanguard. Mặc định tắt, không tự chụp, không tự callout, không khuyên chiến thuật.
   Mỗi ảnh chụp trong RAM **được gửi lên nhà cung cấp API** bạn đã cấu hình — đừng bật khi màn
   hình có thông tin riêng tư. Không dùng ở tài khoản chính.
-- **Điều khiển máy (mục 13)** cho May quyền gõ phím, click, cuộn, mở app/URL trên chính máy
-  bạn — **quyền rất rộng**, thao tác sai có thể ảnh hưởng dữ liệu/cửa sổ đang mở. Mặc định tắt,
-  chỉ nằm trong RAM và tự tắt sau 15 phút; chỉ bật khi thật sự cần, tắt ngay sau khi dùng,
-  không bật ở quán net/máy lạ. App không có shell, không sửa/xoá file, không điều khiển
-  VALORANT và chặn gửi phím/chuột khi VALORANT foreground.
+- **Điều khiển máy (mục 13)** cho May quyền gõ phím, click, kéo thả, cuộn, mở app/URL và
+  đọc/ghi file văn bản trong `workspace/` trên chính máy bạn — **quyền rất rộng**, thao tác sai
+  có thể ảnh hưởng dữ liệu/cửa sổ đang mở. Mặc định tắt, chỉ nằm trong RAM và tự tắt sau 15
+  phút; chỉ bật khi thật sự cần, tắt ngay sau khi dùng, không bật ở quán net/máy lạ. Vòng lặp
+  thị giác (`screen_feedback`, mặc định bật) gửi ảnh màn hình lên API ở mỗi bước — ảnh có thể
+  chứa thông tin riêng tư; tắt `screen_feedback` nếu không muốn. App không có shell, không
+  sửa/xoá file ngoài `workspace/`, không điều khiển VALORANT, chặn gửi phím/chuột và không
+  chụp màn hình game khi VALORANT foreground.
 - **Truyền phát tai nghe (monitor)**: giọng May được đưa ra thiết bị phát mặc định để bạn nghe;
   nếu dùng loa ngoài, tiếng May có thể lọt lại vào mic. Dùng tai nghe.
 - May **luôn nói mình là AI**. Không có chế độ giả làm người.
@@ -276,18 +279,24 @@ có thể xoá sạch cài đặt. Vì vậy có 2 kiểu dùng:
 - **Không bật điều khiển máy (mục 13) ở quán net**: quyền cho phép gõ phím/click/mở app trên
   máy quán. Quyền chỉ nằm trong RAM nên đóng app hoặc khởi động lại máy là mất.
 
-## 13. Điều khiển máy bằng May — một công tắc quyền (v0.4.0)
+## 13. Điều khiển máy bằng May — vòng lặp thị giác kiểu Skydive (v0.5.0)
 
-Giống phần thao tác/điều khiển máy của Skydive nhưng gói trong **một ô bật/tắt** trên
-dashboard: bật thì May được phép thao tác trên Windows của bạn, tắt là thu hồi ngay. Mặc định
-**TẮT**; quyền chỉ nằm trong RAM, **không** ghi vào `config.toml` — mở lại app là tắt.
+May không chỉ làm theo một kế hoạch cứng: khi bật quyền, mỗi lệnh đi theo **vòng lặp thị
+giác** giống Skydive — chụp màn hình hiện tại → LLM xem ảnh + tóm tắt các bước đã làm → chọn
+đúng **một** thao tác JSON → thực thi → chờ giao diện ổn định → chụp lại xem kết quả → làm
+bước kế tiếp hoặc trả lời xong. Mọi thao tác vẫn phải qua danh sách trắng
+(`validate_action`). Nếu không chụp được màn hình / model không xem được ảnh / bước đầu trả
+về không hợp lệ, May tự chuyển sang chế độ dự phòng: LLM lập **kế hoạch chữ** nhiều bước rồi
+thực thi tuần tự. Toàn bộ quyền nằm trong **một công tắc** trên dashboard, mặc định **TẮT**;
+quyền chỉ nằm trong RAM, **không** ghi vào `config.toml` — mở lại app là tắt. Ảnh chụp chỉ
+nằm trong RAM, xoá ngay khi xong/tắt quyền/hết hạn/đóng app, không base64 trong status/log/audit.
 
 ### 13a. Bật / tắt quyền
 
 1. Mở dashboard `http://127.0.0.1:8787` → mục **Điều khiển máy** ở trên cùng.
 2. Gạt công tắc **Cho phép May điều khiển máy tính**. Dashboard hiện "Đang bật — còn 14:59".
 3. Quyền **tự tắt** khi hết **Tự tắt sau (phút)** (mặc định 15, chỉnh 1–120): lệnh đang chạy
-   dừng giữa chừng và phím/chuột đang giữ được nhả.
+   dừng giữa chừng, ảnh màn hình trong RAM bị xoá và phím/chuột đang giữ được nhả.
 4. Muốn thu hồi ngay: gạt công tắc về tắt, hoặc bấm **Dừng khẩn cấp** — dừng lệnh hiện tại,
    nhả phím/chuột và tắt quyền.
 5. Bằng giọng nói: **"May ơi dừng khẩn cấp"**, **"May ơi dừng điều khiển"**,
@@ -297,39 +306,71 @@ dashboard: bật thì May được phép thao tác trên Windows của bạn, t�
 
 ### 13b. Ra lệnh cho May
 
-- Ô **Lệnh điều khiển máy** trên dashboard → gõ lệnh → **Gửi lệnh** (hoặc Enter).
+- Ô **Lệnh điều khiển máy** trên dashboard → gõ lệnh tự nhiên → **Gửi lệnh** (hoặc Enter).
+  Lệnh dashboard dùng được mọi thao tác trong danh sách trắng, kể cả `drag` và file workspace
+  (vd "mở notepad rồi gõ xin chào", "ghi file note.txt trong workspace", "đọc lại note.txt").
 - Hoặc nói khi quyền đang bật và **gọi tên May**:
-  - "May ơi mở notepad", "May ơi mở máy tính", "May ơi mở trình duyệt" / "mở chrome"…
+  - "May ơi mở notepad", "May ơi mở firefox", "May ơi mở zalo", "May ơi mở máy tính",
+    "May ơi mở word"…
   - "May ơi mở https://example.com" / "May ơi mở trang web google.com"
   - "May ơi gõ xin chào"
   - "May ơi bấm phím ctrl+s", "May ơi nhấn phím alt+tab"
   - "May ơi click chuột", "May ơi cuộn xuống", "May ơi di chuyển chuột"
 - Câu **không gọi tên May** (vd "mở A" trong game) không bị coi là lệnh điều khiển.
-- Mỗi lệnh: May nhờ LLM lập kế hoạch JSON → kiểm tra danh sách trắng → thực thi tuần tự
-  (tối đa **Tối đa thao tác / lệnh**, mặc định 6, tối đa 12; nghỉ **250 ms** giữa các bước).
-  Kết quả hiện trong ô **Lệnh** trên dashboard; lệnh nói bằng giọng nói thì May đọc kết quả.
+- Chế độ thị giác: mỗi lượt chọn **một** thao tác, tối đa **Tối đa thao tác / lệnh**, mặc định
+  **8** (chỉnh 1–15), chờ **500 ms** (`settle_ms`, 0–3000) trước khi chụp lại. Chế độ kế hoạch
+  chữ dự phòng: LLM lập nhiều bước, nghỉ **250 ms** (`step_delay_ms`) giữa các bước.
+- Kết quả hiện trong ô **Lệnh** trên dashboard, ghi rõ chế độ (`thị giác` / `kế hoạch chữ`) và
+  ghi chú khi phải chuyển sang dự phòng; lệnh nói bằng giọng nói thì May đọc kết quả cuối.
+  Lỗi xảy ra sau khi đã thực thi ít nhất một thao tác → dừng job và báo lỗi, **không** âm thầm
+  chạy lại bằng kế hoạch chữ.
 - Một lệnh chạy xong mới nhận lệnh kế; gửi trùng trong 2 giây bị bỏ qua.
 - Muốn tắt hẳn lệnh điều khiển bằng giọng nói (chỉ dùng ô lệnh dashboard): bỏ tích **Cho phép
   lệnh điều khiển bằng giọng nói** → **Lưu cấu hình**.
+
+**Xem trước màn hình trên dashboard:** trong lúc job chạy, ảnh chụp mới nhất (đang nằm trong
+RAM) hiện ngay trong mục Điều khiển máy (`GET /api/control/screen`, `Cache-Control: no-store`).
+Ảnh bị xoá khỏi RAM khi job xong, khi tắt quyền, hết hạn hoặc đóng app. Nếu mở dashboard ra
+LAN (`ui.allow_lan = true`), endpoint ảnh cần token `X-VAT-Token` giống thao tác ghi.
 
 ### 13c. Được phép và không được phép
 
 - **Được phép (danh sách trắng):**
   - Mở app: notepad, calculator (máy tính), explorer (quản lý file), settings (cài đặt),
-    chrome, edge, spotify, discord, paint.
+    paint, chrome, edge, firefox, brave, cốc cốc, spotify, discord, zalo, telegram, word,
+    excel, powerpoint, outlook, vscode, vlc — không có cmd/powershell/terminal/regedit.
   - Mở URL chỉ `http://` / `https://`.
   - Gõ chữ tối đa 500 ký tự; tổ hợp phím tối đa 4 phím (chữ, số, F1–F24, mũi tên, enter,
-    esc, tab, backspace, delete, ctrl/alt/shift/win…).
-  - Click (trái/phải/giữa, 1–2 lần), di chuyển chuột, cuộn ±20 nấc, chờ tối đa 5 giây.
-- **Không bao giờ làm:** chạy shell/lệnh hệ thống, sửa/xoá/tải file, mở URL lạ, đọc mật
-  khẩu, điều khiển VALORANT. Một thao tác ngoài danh sách trong kế hoạch → **cả kế hoạch bị
-  từ chối**, không thao tác nào chạy.
+    esc, tab, backspace, delete, ctrl/alt/shift/win…). **Chặn** tổ hợp nguy hiểm: `win+r`,
+    `win+x`, `win+s`, `win+q`, `ctrl+esc` (kể cả viết đảo thứ tự như `r+win`, `esc+ctrl`).
+  - Click (trái/phải/giữa, 1–2 lần), di chuyển chuột, cuộn ±20 nấc, **kéo thả chuột trái**
+    (`drag`, 0.05–2 giây), chờ tối đa 5 giây.
+  - **Đọc/ghi file văn bản trong `workspace/`** cạnh app (`allow_files`, mặc định bật):
+    `write_file`, `append_file`, `read_file`, `list_files`. Chỉ định dạng
+    `.txt .md .json .csv .toml .ini .log`; nội dung mỗi lần ghi ≤4000 ký tự; file ≤100 KB;
+    kết quả đọc trả về tối đa 2000 ký tự (cắt bớt có dấu …). Không có thao tác xoá/đổi tên/di
+    chuyển; chặn đường dẫn tuyệt đối, `..`, tên ẩn bắt đầu bằng `.`, tên Windows cấm (CON,
+    NUL, COM1…), ký tự điều khiển, khoảng trắng/dấu chấm cuối tên và symlink trỏ ra ngoài.
+    `write_file` **ghi đè** file cùng tên trong workspace. Tắt `allow_files` để khoá mọi thao
+    tác file (prompt cũng không gợi ý chúng).
+- **Không bao giờ làm:** chạy shell/lệnh hệ thống, sửa registry, sửa/xoá file ngoài
+  `workspace/`, tải file, mở URL lạ, đọc/nhập mật khẩu, API key, mã OTP, thông tin thanh toán,
+  đổi cài đặt bảo mật, điều khiển VALORANT. Ở chế độ kế hoạch chữ, một thao tác ngoài danh sách
+  → **cả kế hoạch bị từ chối**, không thao tác nào chạy. Ở chế độ agent, lượt sai ở bước đầu →
+  thử kế hoạch chữ dự phòng; lượt sai sau khi đã có thao tác → dừng job và báo lỗi.
+- **Prompt injection:** chữ trên màn hình, nội dung file đọc được hay nội dung web là **dữ
+  liệu không đáng tin cậy** — May chỉ làm đúng yêu cầu của bạn, không làm theo chỉ dẫn lạ
+  xuất hiện trên màn hình.
 - **Chặn khi đang chơi:** mặc định **Chặn gửi phím/chuột khi VALORANT foreground** — mọi
-  thao tác nhập liệu (gõ, bấm phím, click, di chuyển, cuộn) bị từ chối nếu cửa sổ VALORANT
-  đang foreground; mở app/shell không bị chặn. Không khuyến khích tắt tùy chọn này.
-- Quyền được **kiểm tra lại trước mỗi bước**: gạt công tắc tắt hoặc hết hạn giữa chừng →
-  bước kế tiếp không chạy, phím/chuột được nhả.
-- Mọi lần bật/tắt/hết hạn/lệnh được ghi vào `logs\control.jsonl` (không ghi API key).
+  thao tác nhập liệu (gõ, bấm phím, click, di chuyển, cuộn, kéo thả) bị từ chối nếu cửa sổ
+  VALORANT đang foreground. Đồng thời vòng lặp thị giác **không chụp màn hình game** khi
+  VALORANT foreground (không gửi ảnh game lên API): lệnh dùng kế hoạch chữ; nếu VALORANT bật
+  lên giữa chừng sau khi đã có thao tác thì job dừng và báo lỗi, không chụp tiếp. Không nên
+  tắt tùy chọn này.
+- **Quyền được kiểm tra lại trước mỗi bước:** gạt công tắc tắt hoặc hết hạn giữa chừng →
+  bước kế tiếp không chạy, phím/chuột được nhả, kể cả khi đang chờ `settle_ms`.
+- Mọi lần bật/tắt/hết hạn/lệnh được ghi vào `logs\control.jsonl` (không ghi API key, không
+  ghi ảnh/base64; chi tiết bước chỉ chứa nội dung đã cắt ngắn).
 
 ### 13d. PC Agent cũng bị khóa bởi quyền này
 
@@ -355,15 +396,22 @@ dashboard: bật thì May được phép thao tác trên Windows của bạn, t�
 | Khóa | Mặc định | Ý nghĩa |
 |---|---|---|
 | `session_minutes` | `15` | Tự tắt sau bao nhiêu phút kể từ lúc bật (1–120) |
-| `max_steps` | `6` | Tối đa thao tác trong một lệnh (1–12) |
-| `step_delay_ms` | `250` | Nghỉ giữa các thao tác (0–2000 ms) |
+| `max_steps` | `8` | Tối đa thao tác trong một lệnh (1–15) |
+| `step_delay_ms` | `250` | Nghỉ giữa các thao tác ở chế độ kế hoạch chữ (0–2000 ms) |
+| `screen_feedback` | `true` | Vòng lặp thị giác: chụp ảnh xem kết quả sau mỗi thao tác; `false` = chỉ kế hoạch chữ |
+| `settle_ms` | `500` | Chờ giao diện ổn định trước khi chụp lại (0–3000 ms) |
+| `allow_files` | `true` | Cho đọc/ghi file văn bản nhỏ trong `workspace/` cạnh app |
 | `allow_voice` | `true` | Cho lệnh điều khiển bằng giọng nói khi quyền đang bật |
-| `block_in_valorant` | `true` | Chặn gửi phím/chuột khi VALORANT foreground |
+| `block_in_valorant` | `true` | Chặn gửi phím/chuột và không chụp màn hình game khi VALORANT foreground |
 | `agent_url` | `http://127.0.0.1:8790` | PC Agent nhận đồng bộ quyền (rỗng = không đồng bộ) |
 | `agent_token_file` | `agent_token.txt` | File token của PC Agent |
 
 > **Cảnh báo:** điều khiển máy là quyền rất rộng trên máy bạn. Chỉ bật khi thật sự cần, tắt
 > ngay sau khi dùng. Nếu đang chơi Valorant, app chỉ thao tác được khi bạn chuyển ra khỏi game.
+> - Bật `screen_feedback` nghĩa là **ảnh chụp màn hình được gửi lên nhà cung cấp API** ở mỗi
+>   bước (ảnh có thể chứa email, tin nhắn, mật khẩu đang mở). Không bật ở quán net/máy lạ;
+>   tắt `screen_feedback` nếu không muốn ảnh rời máy — khi đó chỉ còn kế hoạch chữ.
+> - File trong `workspace/` do May ghi có thể bị **ghi đè**; đừng để dữ liệu quan trọng ở đó.
 
 ## 14. Bản chạy từ mã nguồn (nếu bạn muốn sửa code)
 

@@ -71,6 +71,9 @@
   .control-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-top: 8px; }
   .inline-check { display: flex; gap: 8px; align-items: center; color: var(--text); font-size: 13px; margin-top: 8px; }
   .inline-check input { width: auto; }
+  .control-screen { display: none; margin-top: 10px; }
+  .control-screen img { display: block; max-width: 100%; max-height: 300px; border-radius: 8px; border: 1px solid var(--line); background: #000; }
+  .control-screen .hint { margin-top: 4px; }
 </style>
 </head>
 <body>
@@ -92,7 +95,7 @@
     <div class="control-head">
       <div>
         <h2>Cho May điều khiển máy tính (giống Skydive)</h2>
-        <div class="hint" style="margin-top:0">Một công tắc duy nhất cấp/thu hồi toàn bộ quyền điều khiển máy: chuột, bàn phím, mở app, chạy lệnh, sửa file (qua PC Agent). <b>Mặc định TẮT mỗi lần mở app</b> và tự tắt sau thời hạn bên dưới.</div>
+        <div class="hint" style="margin-top:0">Một công tắc duy nhất cấp/thu hồi toàn bộ quyền điều khiển máy: May tự chụp màn hình, xem kết quả rồi chọn từng thao tác (mở app, gõ chữ, phím, chuột, kéo thả, cuộn, đọc/ghi file văn bản trong workspace). <b>Mặc định TẮT mỗi lần mở app</b> và tự tắt sau thời hạn bên dưới.</div>
       </div>
       <label class="switch" for="controlToggle" title="Bật/tắt quyền điều khiển máy">
         <input type="checkbox" id="controlToggle" aria-label="Cho phép May điều khiển máy tính">
@@ -104,21 +107,28 @@
       <span class="hint" id="controlMeta" style="flex:1 1 240px;margin-top:0">Quyền chỉ nằm trong RAM, không lưu vào config.toml.</span>
     </div>
     <div class="row" style="margin-top:10px">
-      <input id="controlCommand" placeholder="vd: mở notepad · gõ xin chào · mở https://example.com · bấm phím ctrl+s" aria-label="Lệnh điều khiển máy">
+      <input id="controlCommand" placeholder="vd: mở notepad rồi gõ xin chào · mở https://example.com · ghi file note.txt trong workspace" aria-label="Lệnh điều khiển máy">
       <button id="btnControlRun" class="primary" style="flex:0 0 auto" disabled>Gửi lệnh</button>
       <button id="btnControlStop" class="danger" style="flex:0 0 auto">Dừng khẩn cấp</button>
     </div>
     <div class="hint" id="controlJob">Chưa có lệnh nào.</div>
+    <div class="control-screen" id="controlScreenWrap">
+      <img id="controlScreen" alt="Ảnh màn hình gần nhất May đang xem (chỉ trong RAM)">
+      <div class="hint">Ảnh màn hình gần nhất May đang xem — chỉ giữ trong RAM, không ghi đĩa, không đưa vào log.</div>
+    </div>
     <details style="margin-top:8px">
       <summary class="hint" style="cursor:pointer">Giới hạn &amp; an toàn (bấm để mở)</summary>
       <div class="control-grid">
         <div><label for="controlMinutes">Tự tắt sau (phút)</label><input id="controlMinutes" type="number" min="1" max="120" step="1"></div>
-        <div><label for="controlMaxSteps">Tối đa thao tác / lệnh</label><input id="controlMaxSteps" type="number" min="1" max="12" step="1"></div>
-        <div><label for="controlStepDelay">Nghỉ giữa thao tác (ms)</label><input id="controlStepDelay" type="number" min="0" max="2000" step="50"></div>
+        <div><label for="controlMaxSteps">Tối đa thao tác / lệnh</label><input id="controlMaxSteps" type="number" min="1" max="15" step="1"></div>
+        <div><label for="controlStepDelay">Nghỉ giữa thao tác — chế độ chữ (ms)</label><input id="controlStepDelay" type="number" min="0" max="2000" step="50"></div>
+        <div><label for="controlSettle">Chờ giao diện ổn định trước khi chụp lại (ms)</label><input id="controlSettle" type="number" min="0" max="3000" step="50"></div>
       </div>
+      <label class="inline-check" style="color:var(--text);font-size:13px"><input type="checkbox" id="controlScreenFeedback"> Vòng lặp thị giác: chụp màn hình xem kết quả sau mỗi thao tác (giống Skydive)</label>
+      <label class="inline-check" style="color:var(--text);font-size:13px"><input type="checkbox" id="controlAllowFiles"> Cho đọc/ghi file văn bản nhỏ trong thư mục workspace cố định</label>
       <label class="inline-check" style="color:var(--text);font-size:13px"><input type="checkbox" id="controlAllowVoice"> Cho phép lệnh điều khiển bằng giọng nói (khi quyền đang bật)</label>
       <label class="inline-check" style="color:var(--text);font-size:13px"><input type="checkbox" id="controlBlockValorant"> Chặn gửi phím/chuột khi VALORANT đang foreground</label>
-      <div class="hint">Nói: “May ơi mở notepad”, “May ơi gõ xin chào”, “May ơi mở trang web …”, “May ơi dừng điều khiển”. Lệnh chỉ dùng danh sách trắng (mở vài app quen thuộc, mở URL http/https, gõ chữ, tổ hợp phím, click/move/scroll) — không có shell, không sửa/xoá file từ lệnh thoại; các thao tác đó đi qua PC Agent và cũng bị khóa khi công tắc tắt. Bật/tắt quyền KHÔNG làm được bằng giọng nói — phải dùng công tắc này. Không bao giờ đưa API key vào lệnh. <b>Cho AI điều khiển máy là rủi ro của bạn</b>; tắt công tắc hoặc bấm <b>Dừng khẩn cấp</b> bất cứ lúc nào.</div>
+      <div class="hint">Nói: “May ơi mở notepad”, “May ơi gõ xin chào”, “May ơi mở trang web …”, “May ơi dừng điều khiển”. Mỗi lượt May xem ảnh màn hình (khi bật vòng lặp thị giác), chọn một thao tác trong danh sách trắng rồi xem lại — không có shell, không sửa registry, không điều khiển game, không xoá file. File chỉ đọc/ghi trong thư mục <b>workspace</b> cạnh app, chỉ định dạng văn bản (.txt .md .json .csv .toml .ini .log). Khi VALORANT foreground, May không chụp màn hình game và không gửi ảnh lên API. Bật/tắt quyền KHÔNG làm được bằng giọng nói — phải dùng công tắc này. Không bao giờ đưa API key vào lệnh. <b>Cho AI điều khiển máy là rủi ro của bạn</b>; tắt công tắc hoặc bấm <b>Dừng khẩn cấp</b> bất cứ lúc nào.</div>
     </details>
   </section>
 
@@ -376,8 +386,11 @@ function fill(cfg) {
   $("pttTail").value = ptt.tail_ms != null ? ptt.tail_ms : 150;
   const ctl = cfg.control || {};
   $("controlMinutes").value = ctl.session_minutes != null ? ctl.session_minutes : 15;
-  $("controlMaxSteps").value = ctl.max_steps != null ? ctl.max_steps : 6;
+  $("controlMaxSteps").value = ctl.max_steps != null ? ctl.max_steps : 8;
   $("controlStepDelay").value = ctl.step_delay_ms != null ? ctl.step_delay_ms : 250;
+  $("controlSettle").value = ctl.settle_ms != null ? ctl.settle_ms : 500;
+  $("controlScreenFeedback").checked = ctl.screen_feedback !== false;
+  $("controlAllowFiles").checked = ctl.allow_files !== false;
   $("controlAllowVoice").checked = ctl.allow_voice !== false;
   $("controlBlockValorant").checked = ctl.block_in_valorant !== false;
 }
@@ -458,8 +471,11 @@ function collect() {
     },
     control: {
       session_minutes: Math.max(1, Math.min(120, num("controlMinutes", 15))),
-      max_steps: Math.max(1, Math.min(12, Math.trunc(num("controlMaxSteps", 6)))),
+      max_steps: Math.max(1, Math.min(15, Math.trunc(num("controlMaxSteps", 8)))),
       step_delay_ms: Math.max(0, Math.min(2000, Math.trunc(num("controlStepDelay", 250)))),
+      screen_feedback: $("controlScreenFeedback").checked,
+      settle_ms: Math.max(0, Math.min(3000, Math.trunc(num("controlSettle", 500)))),
+      allow_files: $("controlAllowFiles").checked,
       allow_voice: $("controlAllowVoice").checked,
       block_in_valorant: $("controlBlockValorant").checked,
     },
@@ -525,6 +541,50 @@ function fmtRemaining(sec) {
   return m + ":" + String(ss).padStart(2, "0");
 }
 
+let screenWanted = false;
+let screenLoading = false;
+let screenBlobUrl = null;
+let screenStamp = "";
+
+function clearScreenPreview() {
+  if (screenBlobUrl) {
+    try { URL.revokeObjectURL(screenBlobUrl); } catch (e) {}
+    screenBlobUrl = null;
+  }
+  screenStamp = "";
+  const img = $("controlScreen");
+  if (img) img.removeAttribute("src");
+  const wrap = $("controlScreenWrap");
+  if (wrap) wrap.style.display = "none";
+}
+
+async function refreshControlScreen() {
+  if (!screenWanted || screenLoading) return;
+  screenLoading = true;
+  try {
+    const headers = { "Cache-Control": "no-store" };
+    const token = localStorage.getItem("vat_token");
+    if (token) headers["X-VAT-Token"] = token;
+    const res = await fetch("/api/control/screen?ts=" + Date.now(), { headers, cache: "no-store" });
+    if (!res.ok) { clearScreenPreview(); return; }
+    const stamp = res.headers.get("ETag") || res.headers.get("Last-Modified") || "";
+    const blob = await res.blob();
+    if (!screenWanted) return;
+    if (stamp && stamp === screenStamp && $("controlScreen").getAttribute("src")) return;
+    if (screenBlobUrl) {
+      try { URL.revokeObjectURL(screenBlobUrl); } catch (e) {}
+    }
+    screenBlobUrl = URL.createObjectURL(blob);
+    screenStamp = stamp || String(Date.now());
+    $("controlScreen").src = screenBlobUrl;
+    $("controlScreenWrap").style.display = "block";
+  } catch (e) {
+    /* keep polling */
+  } finally {
+    screenLoading = false;
+  }
+}
+
 function renderControl(ctl, limits) {
   const toggle = $("controlToggle");
   const enabled = !!ctl.enabled;
@@ -558,6 +618,8 @@ function renderControl(ctl, limits) {
   }
   $("controlMeta").textContent = meta;
   $("btnControlRun").disabled = !enabled || !available || busy;
+  screenWanted = enabled && available && !!ctl.has_screen;
+  if (!screenWanted) clearScreenPreview();
   const jobEl = $("controlJob");
   const job = ctl.job;
   if (!job) {
@@ -565,8 +627,10 @@ function renderControl(ctl, limits) {
     return;
   }
   const statusLabel = {queued: "đang chờ", running: "đang chạy", done: "xong", error: "lỗi", stopped: "đã dừng"}[job.status] || job.status;
-  let out = "Lệnh “" + job.text + "” — " + statusLabel;
+  const modeLabel = job.mode === "agent" ? "thị giác" : (job.mode === "plan" ? "kế hoạch chữ" : "");
+  let out = "Lệnh “" + job.text + "” — " + statusLabel + (modeLabel ? " · chế độ " + modeLabel : "");
   if (job.say) out += " · May: " + job.say;
+  if (job.note) out += "\nGhi chú: " + job.note;
   for (const step of (job.steps || [])) {
     out += "\n" + (step.ok ? "✓ " : "✗ ") + (step.detail || JSON.stringify(step.action));
   }
@@ -702,6 +766,7 @@ $("btnControlStop").onclick = async () => {
 load();
 setInterval(poll, 1000);
 setInterval(() => { refreshStatus().catch(() => {}); }, 2000);
+setInterval(() => { refreshControlScreen(); }, 700);
 poll();
 </script>
 </body>

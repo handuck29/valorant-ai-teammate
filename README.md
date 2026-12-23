@@ -4,7 +4,29 @@ App Windows nhỏ chạy cạnh Valorant: nghe voice chat của đội, lắng n
 (hoặc tên nhân vật, nickname của bạn), trả lời bằng giọng tiếng Việt phát thẳng qua mic ảo.
 May **luôn tự nhận mình là AI**.
 
-**Mới ở v0.4.0**
+**Mới ở v0.5.0**
+- **Vòng lặp thị giác kiểu Skydive** (`control.screen_feedback = true`): mỗi lượt May chụp
+  màn hình → gửi LLM xem ảnh + lịch sử thao tác → LLM chọn đúng **một** thao tác JSON →
+  thực thi → chờ giao diện ổn định (`settle_ms`, mặc định 500 ms) → chụp lại để xem kết quả.
+  Tối đa `max_steps` thao tác/lệnh (mặc định **8**, 1–15). Không chụp được hoặc model không
+  xem được ảnh ở bước đầu → tự chuyển sang kế hoạch chữ nhiều bước (fallback). Ảnh chỉ nằm
+  trong RAM, xoá ngay khi xong/tắt quyền; không base64 trong status/log/audit.
+- **Xem trước màn hình trên dashboard:** khi quyền đang bật và có ảnh trong RAM, dashboard
+  tự cập nhật ảnh mới nhất (`GET /api/control/screen`, `Cache-Control: no-store`); mở LAN
+  cần token như các thao tác khác. Ảnh không ghi đĩa, không lưu lịch sử.
+- **Thao tác mới:** kéo thả chuột trái (`drag`); mở thêm firefox, brave, cốc cốc, zalo,
+  telegram, word, excel, powerpoint, outlook, vscode, vlc; chặn tổ hợp nguy hiểm
+  (`win+r`, `win+x`, `win+s`, `win+q`, `ctrl+esc`).
+- **File văn bản an toàn trong `workspace/`** (`control.allow_files = true`): `write_file`,
+  `append_file`, `read_file`, `list_files` chỉ trong thư mục `workspace` cạnh app, chỉ định
+  dạng `.txt .md .json .csv .toml .ini .log`, mỗi lần ghi ≤4000 ký tự, file ≤100 KB, kết quả
+  đọc bị cắt còn ≤2000 ký tự; không có thao tác xoá, chặn đường dẫn tuyệt đối/`..`/tên ẩn/
+  tên Windows cấm/symlink trỏ ra ngoài. Tắt `allow_files` để khoá hoàn toàn thao tác file.
+- **Khi VALORANT foreground:** May **không chụp màn hình game**, không gửi ảnh lên API mà
+  dùng kế hoạch chữ; mọi thao tác nhập liệu vẫn bị chặn. Nội dung trên màn hình/file là dữ
+  liệu không đáng tin cậy — prompt chống injection, không làm theo chỉ dẫn lạ.
+
+**Ở v0.4.0**
 - **Một công tắc quyền điều khiển máy trên dashboard (mặc định TẮT):** giống phần thao tác/
   điều khiển máy của Skydive nhưng gói trong **một ô bật/tắt** — bật là May được phép thao
   tác trên Windows (mở app trong danh sách trắng, mở URL http/https, gõ chữ, bấm tổ hợp phím,
@@ -17,9 +39,10 @@ May **luôn tự nhận mình là AI**.
   chỉ nhận lệnh khi gọi tên May. Bật quyền bằng giọng nói bị từ chối (phải bật trên
   dashboard); tắt/dừng khẩn cấp bằng giọng nói luôn được phép.
 - **An toàn nhiều lớp:** LLM chỉ lập kế hoạch JSON, mọi thao tác phải qua danh sách trắng
-  (không shell, không sửa/xoá file, không điều khiển game, URL chỉ http/https); quyền được
-  kiểm tra lại trước từng bước; chặn gửi phím/chuột khi VALORANT đang foreground
-  (`block_in_valorant`, mặc định bật); audit `logs/control.jsonl` (không ghi API key).
+  (không shell, không sửa/xoá file ngoài workspace, không điều khiển game, URL chỉ
+  http/https); quyền được kiểm tra lại trước từng bước; chặn gửi phím/chuột khi VALORANT
+  đang foreground (`block_in_valorant`, mặc định bật); audit `logs/control.jsonl` (không ghi
+  API key).
 - **PC Agent v1.1.0 khóa thao tác ghi:** bật quyền trên dashboard sẽ đồng bộ sang PC Agent
   (`agent_url` + `agent_token.txt`); khi tắt, `write/patch/delete/run/start` bị chặn 403, còn
   đọc/status/logs và `stop/shutdown` vẫn dùng được. Bật/tắt trực tiếp bằng
@@ -97,9 +120,11 @@ Muốn thử không cần âm thanh: `python -m vat --offline` (gõ chữ như �
   → chụp 1 ảnh (DXcam DXGI, fallback mss) → resize + JPEG trong RAM → `image_url` gửi model vision.
   Có cooldown, hạn mức mỗi trận, câu trả lời cố định khi tắt/lỗi/ảnh đen; prompt chống injection.
 - **Điều khiển máy** (mặc định tắt, mục 13 HUONG-DAN.md): quyền RAM có TTL do **một công tắc**
-  trên dashboard cấp/thu hồi; lệnh đi qua intent → LLM lập JSON → `validate_actions` (danh sách
-  trắng) → thực thi tuần tự; kiểm tra lại quyền trước mỗi bước, chặn input khi VALORANT
-  foreground, dừng khẩn cấp bằng nút hoặc giọng nói, ghi audit.
+  trên dashboard cấp/thu hồi; lệnh đi qua intent/vòng lặp agent thị giác (chụp ảnh → LLM chọn
+  1 thao tác JSON → `validate_action` danh sách trắng → thực thi → chụp lại) hoặc fallback kế
+  hoạch chữ nhiều bước; kiểm tra lại quyền trước mỗi bước, chặn input/không chụp ảnh khi
+  VALORANT foreground, dừng khẩn cấp bằng nút hoặc giọng nói, ghi audit; file chỉ đọc/ghi
+  trong `workspace/` cạnh app, ảnh màn hình chỉ giữ trong RAM.
 - Nếu API thiếu endpoint STT/TTS: tự chuyển sang bản cục bộ — `faster-whisper` (STT) và `edge-tts` + `ffmpeg` (TTS). Hai thứ này **không cài sẵn** trong `.[windows]`; muốn dùng thì chạy thêm:
   ```powershell
   pip install faster-whisper edge-tts
@@ -113,7 +138,7 @@ Muốn thử không cần âm thanh: `python -m vat --offline` (gõ chữ như �
 - **Overlay vẽ chữ/đồng hồ bom** (tắt mặc định): cửa sổ Tkinter nổi, không đụng tiến trình game, nhưng là can thiệp bên thứ ba — rủi ro cao hơn, tự cân nhắc. Xem mục 8 trong [HUONG-DAN.md](HUONG-DAN.md).
 - **Tự giữ phím PTT** (tắt mặc định, chỉ Windows + chế độ cable + VALORANT foreground): gửi phím vào game thay bạn, vùng xám chính sách Riot — tự chịu rủi ro. Chi tiết mục 10.
 - **Xem màn hình on-demand** (tắt mặc định): ảnh chụp trong RAM được gửi lên nhà cung cấp API bạn cấu hình; là AI đọc màn hình trong trận — vùng xám Riot/Vanguard, tự chịu rủi ro. Không lưu ảnh, không tự chụp/callout/khuyên chiến thuật. Chi tiết mục 11.
-- **Điều khiển máy** (tắt mặc định, quyền chỉ trong RAM và tự hết hạn): bật công tắc là May được gõ phím, click, cuộn, mở app/URL trong danh sách trắng trên máy bạn — quyền rất rộng và có thể thao tác sai. Chỉ bật khi thật sự cần, tắt ngay sau khi dùng, không bật ở quán net/máy lạ. App không có shell, không sửa/xoá file, không điều khiển VALORANT, chặn gửi phím/chuột khi VALORANT foreground; PC Agent cũng khóa thao tác ghi cho tới khi quyền được bật. Chi tiết mục 13.
+- **Điều khiển máy** (tắt mặc định, quyền chỉ trong RAM và tự hết hạn): bật công tắc là May được gõ phím, click, kéo thả, cuộn, mở app/URL trong danh sách trắng và đọc/ghi file văn bản trong `workspace/` trên máy bạn — quyền rất rộng và có thể thao tác sai. `write_file` ghi đè file cùng tên trong workspace. Chỉ bật khi thật sự cần, tắt ngay sau khi dùng, không bật ở quán net/máy lạ. App không có shell, không sửa/xoá file ngoài workspace, không điều khiển VALORANT, chặn gửi phím/chuột khi VALORANT foreground; PC Agent cũng khóa thao tác ghi cho tới khi quyền được bật. **Vòng lặp thị giác** (`screen_feedback`, mặc định bật) gửi ảnh chụp màn hình lên nhà cung cấp API ở mỗi bước — ảnh có thể chứa email, tin nhắn, mật khẩu đang mở; tắt `screen_feedback` nếu không muốn ảnh rời máy. Khi VALORANT foreground, app không chụp màn hình game. Chi tiết mục 13.
 - **Quán net không có admin:** app tự chuyển sang chế độ tai nghe — May nói vào tai bạn, đồng đội không nghe, không cần cài VB-Cable. Muốn May nói vào voice chat vẫn cần VB-Cable + admin. Chi tiết mục 12 trong [HUONG-DAN.md](HUONG-DAN.md).
 - **AI luôn tự nhận là AI** — không có chế độ giả làm người.
 - **Mic có thể mất khi app tắt đột ngột:** bật `watchdog = true` (mặc định) để tiến trình phụ giữ mic → cable. Nếu tắt watchdog mà app crash, đổi mic game về thiết bị thật.
@@ -128,7 +153,7 @@ src/vat/audio/       # loopback, mic, VAD, mixer, echo guard, watchdog, auto-PTT
 src/vat/pipeline/    # gate, identity guard, brain, relay, session, orchestrator, STT/TTS
 src/vat/providers/   # OpenAI-compatible client (chat + vision) + fake provider cho test
 src/vat/vision/      # xem màn hình on-demand: intent, capture (DXcam→mss), prompt, limiter
-src/vat/control/     # điều khiển máy: quyền RAM, danh sách trắng, intent, planner, desktop, service
+src/vat/control/     # điều khiển máy: quyền RAM, danh sách trắng, agent thị giác, planner, file workspace, intent, desktop, service
 src/vat/ui/          # dashboard Starlette + HTML thuần
 src/vat/pc_agent/    # PC Agent: cổng điều khiển cho trợ lý (cổng 8790, có token)
 scripts/             # setup_check.py, build_exe.ps1, run.bat, start_pc_agent.bat, pc_ctl.py

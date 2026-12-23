@@ -11,7 +11,7 @@ from typing import Callable
 from starlette.applications import Starlette
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, JSONResponse
+from starlette.responses import HTMLResponse, JSONResponse, Response
 from starlette.routing import Route
 
 from vat.config import AppConfig, normalize_config, save_config
@@ -144,6 +144,9 @@ def _control_limits(cfg: AppConfig) -> dict:
         "session_minutes": c.session_minutes,
         "max_steps": c.max_steps,
         "step_delay_ms": c.step_delay_ms,
+        "screen_feedback": c.screen_feedback,
+        "settle_ms": c.settle_ms,
+        "allow_files": c.allow_files,
         "allow_voice": c.allow_voice,
         "block_in_valorant": c.block_in_valorant,
     }
@@ -327,6 +330,36 @@ def create_app(state: AppState) -> Starlette:
             }
         )
 
+    async def get_control_screen(request: Request) -> Response:
+        # Read-only but sensitive (a JPEG of the screen), so when the dashboard
+        # is exposed on LAN it needs the same token as mutating requests.
+        if state.config.ui.allow_lan:
+            supplied = request.headers.get("x-vat-token", "")
+            if not state.config.ui.token or not secrets.compare_digest(
+                supplied.encode("utf-8", "ignore"),
+                state.config.ui.token.encode("utf-8", "ignore"),
+            ):
+                return JSONResponse(
+                    {"error": "Cần token truy cập"},
+                    status_code=401,
+                    headers={"Cache-Control": "no-store"},
+                )
+        control = ensure_control(state)
+        # `status()` also evaluates TTL expiry, which clears the RAM buffer.
+        if not control.status()["enabled"]:
+            jpeg = None
+        else:
+            jpeg = control.latest_screen()
+        if not jpeg:
+            return JSONResponse(
+                {"error": "Chưa có ảnh màn hình"},
+                status_code=404,
+                headers={"Cache-Control": "no-store"},
+            )
+        return Response(
+            jpeg, media_type="image/jpeg", headers={"Cache-Control": "no-store"}
+        )
+
     async def post_control_permission(request: Request) -> JSONResponse:
         try:
             body = await request.json()
@@ -421,6 +454,7 @@ def create_app(state: AppState) -> Starlette:
         Route("/api/status", get_status, methods=["GET"]),
         Route("/api/check", post_check, methods=["POST"]),
         Route("/api/control", get_control, methods=["GET"]),
+        Route("/api/control/screen", get_control_screen, methods=["GET"]),
         Route("/api/control/permission", post_control_permission, methods=["POST"]),
         Route("/api/control/stop", post_control_stop, methods=["POST"]),
         Route("/api/control/command", post_control_command, methods=["POST"]),

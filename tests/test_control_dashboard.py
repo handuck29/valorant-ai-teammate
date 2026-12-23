@@ -11,6 +11,8 @@ from pathlib import Path
 from starlette.testclient import TestClient
 
 from vat.config import GateConfig, MayConfig, load_config
+from vat.control.permission import ControlPermission
+from vat.control.service import ControlService
 from vat.pipeline.gate import Gate
 from vat.pipeline.session import CostMeter, Session
 from vat.providers.fake import FakeProvider
@@ -75,6 +77,11 @@ class FakeDesktop:
     def scroll(self, amount: int) -> str:
         return self._record("scroll", amount)
 
+    def drag(
+        self, x1: int, y1: int, x2: int, y2: int, *, duration: float = 0.3
+    ) -> str:
+        return self._record("drag", x1, y1, x2, y2, duration)
+
     def release_all(self) -> None:
         self.released += 1
 
@@ -89,6 +96,7 @@ def _setup(
 ):
     cfg = load_config(tmp_path / "c.toml")
     cfg.control.step_delay_ms = 0
+    cfg.control.screen_feedback = False  # kế hoạch chữ, không chụp màn hình thật
     cfg.control.agent_url = ""
     cfg.ui.allow_lan = allow_lan
     cfg.ui.token = "tok"
@@ -141,13 +149,23 @@ def test_index_html_has_single_control_toggle_and_emergency_stop():
         "controlMinutes",
         "controlMaxSteps",
         "controlStepDelay",
+        "controlSettle",
+        "controlScreenFeedback",
+        "controlAllowFiles",
         "controlAllowVoice",
         "controlBlockValorant",
+        "controlScreen",
+        "controlScreenWrap",
     ):
         assert f'id="{element_id}"' in html, element_id
     # Một công tắc duy nhất cho toàn bộ quyền điều khiển máy.
     assert html.count('type="checkbox"') >= 1
-    for route in ("/api/control/permission", "/api/control/command", "/api/control/stop"):
+    for route in (
+        "/api/control/permission",
+        "/api/control/command",
+        "/api/control/stop",
+        "/api/control/screen",
+    ):
         assert route in html
     assert "Dừng khẩn cấp" in html
     assert "RAM" in html
@@ -161,8 +179,11 @@ def test_control_defaults_off_and_limits_reported(tmp_path, monkeypatch):
     assert body["job"] is None
     assert body["limits"] == {
         "session_minutes": 15.0,
-        "max_steps": 6,
+        "max_steps": 8,
         "step_delay_ms": 0,
+        "screen_feedback": False,
+        "settle_ms": 500,
+        "allow_files": True,
         "allow_voice": True,
         "block_in_valorant": True,
     }
@@ -170,7 +191,7 @@ def test_control_defaults_off_and_limits_reported(tmp_path, monkeypatch):
     status = client.get("/api/status").json()
     assert status["control"]["enabled"] is False
     assert status["control_limits"]["session_minutes"] == 15.0
-    assert status["control_limits"]["max_steps"] == 6
+    assert status["control_limits"]["max_steps"] == 8
 
     # Quyền tắt: lệnh bị từ chối 403 và không chạm backend.
     r = client.post("/api/control/command", json={"text": "mở notepad"})
@@ -195,7 +216,7 @@ def test_control_permission_toggle_and_command_roundtrip(tmp_path, monkeypatch):
     assert on["ok"] is True and on["enabled"] is True
     assert on["remaining_s"] > 0
     assert "bật" in on["message"].lower()
-    assert on["limits"]["max_steps"] == 6
+    assert on["limits"]["max_steps"] == 8
 
     r = client.post("/api/control/command", json={"text": "  mở notepad  "})
     assert r.status_code == 200
@@ -369,6 +390,79 @@ def test_control_routes_need_lan_token_when_exposed(tmp_path, monkeypatch):
     assert client.post("/api/control/stop", json={}, headers=headers).status_code == 200
 
 
+def test_control_screen_preview_route_and_token_guard(tmp_path, monkeypatch):
+    jpeg = b"\xff\xd8\xff\xe0fake-screen-preview\xff\xd9"
+    client, state, _backend, _provider, _says, _events = _setup(tmp_path, monkeypatch)
+
+    # Chưa có ảnh → 404, không cache.
+    r = client.get("/api/control/screen")
+    assert r.status_code == 404
+    assert "no-store" in r.headers.get("cache-control", "")
+
+    service = ensure_control(state)
+    client.post("/api/control/permission", json={"enabled": True})
+    service._set_screen(jpeg)
+    status = client.get("/api/control").json()
+    assert status["enabled"] is True and status["has_screen"] is True
+    assert "ZmFrZS1zY3JlZW4" not in json.dumps(status)  # không nhúng base64 vào status
+
+    r = client.get("/api/control/screen")
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "image/jpeg"
+    assert "no-store" in r.headers.get("cache-control", "")
+    assert r.content == jpeg
+
+    # Tắt quyền → xoá ảnh trong RAM ngay, kể cả khi còn set ảnh.
+    service._set_screen(jpeg)
+    client.post("/api/control/permission", json={"enabled": False})
+    assert service.latest_screen() is None
+    assert client.get("/api/control/screen").status_code == 404
+    # Quyền tắt thì không bao giờ trả ảnh dù buffer có dữ liệu.
+    service._set_screen(jpeg)
+    assert client.get("/api/control/screen").status_code == 404
+    service._clear_screen()
+
+    # Khi mở LAN, ảnh màn hình cũng cần token như request đổi trạng thái.
+    client_lan, state_lan, *_ = _setup(
+        tmp_path / "lan", monkeypatch, allow_lan=True
+    )
+    (tmp_path / "lan").mkdir(exist_ok=True)
+    lan_service = ensure_control(state_lan)
+    lan_service.set_permission(True)
+    lan_service._set_screen(jpeg)
+    assert client_lan.get("/api/control/screen").status_code == 401
+    ok = client_lan.get("/api/control/screen", headers={"X-VAT-Token": "tok"})
+    assert ok.status_code == 200 and ok.content == jpeg
+
+
+def test_control_screen_route_hides_image_after_permission_expiry(tmp_path, monkeypatch):
+    jpeg = b"\xff\xd8\xff\xe0expired-frame\xff\xd9"
+    client, state, backend, provider, _says, _events = _setup(tmp_path, monkeypatch)
+    now = [1000.0]
+    state.control = ControlService(
+        permission=ControlPermission(clock=lambda: now[0]),
+        config_provider=lambda: state.config,
+        provider_getter=lambda: provider,
+        backend=backend,
+        clock=lambda: now[0],
+        audit_path=tmp_path / "control.jsonl",
+        agent_sync=lambda *_a: "off",
+        agent_sync_async=False,
+        capture_screen=lambda **_kw: None,
+    )
+    service = state.control
+    service.set_permission(True, ttl_s=30.0)
+    service._set_screen(jpeg)
+    assert client.get("/api/control/screen").status_code == 200
+
+    now[0] += 31.0
+    r = client.get("/api/control/screen")
+    assert r.status_code == 404
+    assert "no-store" in r.headers.get("cache-control", "")
+    assert service.latest_screen() is None
+    assert service.status()["enabled"] is False
+
+
 def test_control_config_update_persists_limits_not_enabled(tmp_path, monkeypatch):
     client, state, _backend, _provider, _says, _events = _setup(tmp_path, monkeypatch)
     r = client.post(
@@ -378,6 +472,9 @@ def test_control_config_update_persists_limits_not_enabled(tmp_path, monkeypatch
                 "session_minutes": 45,
                 "max_steps": 9,
                 "step_delay_ms": 100,
+                "screen_feedback": True,
+                "settle_ms": 650,
+                "allow_files": False,
                 "allow_voice": False,
                 "block_in_valorant": False,
                 "enabled": True,
@@ -388,6 +485,8 @@ def test_control_config_update_persists_limits_not_enabled(tmp_path, monkeypatch
     saved = r.json()["control"]
     assert saved["session_minutes"] == 45.0 and saved["max_steps"] == 9
     assert saved["step_delay_ms"] == 100
+    assert saved["screen_feedback"] is True and saved["settle_ms"] == 650
+    assert saved["allow_files"] is False
     assert saved["allow_voice"] is False and saved["block_in_valorant"] is False
     assert "enabled" not in saved
 
@@ -400,6 +499,9 @@ def test_control_config_update_persists_limits_not_enabled(tmp_path, monkeypatch
         "session_minutes": 45.0,
         "max_steps": 9,
         "step_delay_ms": 100,
+        "screen_feedback": True,
+        "settle_ms": 650,
+        "allow_files": False,
         "allow_voice": False,
         "block_in_valorant": False,
     }
@@ -409,13 +511,15 @@ def test_control_config_update_persists_limits_not_enabled(tmp_path, monkeypatch
     # Giá trị ngoài khoảng bị kẹp.
     r = client.post(
         "/api/config",
-        json={"control": {"session_minutes": 999, "max_steps": 0, "step_delay_ms": 99999}},
+        json={"control": {"session_minutes": 999, "max_steps": 0, "step_delay_ms": 99999,
+                           "settle_ms": 99999}},
     )
     assert r.status_code == 200
     clamped = r.json()["control"]
     assert clamped["session_minutes"] == 120.0
     assert clamped["max_steps"] == 1
     assert clamped["step_delay_ms"] == 2000
+    assert clamped["settle_ms"] == 3000
 
 
 def test_control_voice_result_speaks_through_say_sink(tmp_path, monkeypatch):

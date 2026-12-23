@@ -1,20 +1,30 @@
 """Khuôn mẫu và kiểm tra an toàn cho một kế hoạch điều khiển máy.
 
 LLM chỉ được đề xuất các hành động trong danh sách trắng này; mọi thứ khác
-(shell, sửa file, URL lạ, phím lạ, toạ độ ngoài màn hình) bị từ chối trước khi
-chạm tới backend.
+(shell, sửa file ngoài workspace, URL lạ, phím lạ, tổ hợp nguy hiểm, toạ độ
+ngoài màn hình) bị từ chối trước khi chạm tới backend.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
+from vat.control.files import (
+    MAX_CONTENT_CHARS,
+    WorkspaceError,
+    validate_content,
+    validate_dir_path,
+    validate_relative_path,
+)
+
 MAX_TEXT_CHARS = 500
 MAX_URL_CHARS = 500
 MAX_KEY_COMBO = 4
-MAX_STEPS = 12
+MAX_STEPS = 15
 MAX_WAIT_S = 5.0
 MAX_SCROLL = 20
+MAX_DRAG_S = 2.0
+MIN_DRAG_S = 0.05
 
 # Tên gọi thân thiện → tên chuẩn nội bộ. Khớp sau khi bỏ dấu/viết thường.
 APP_ALIASES: dict[str, str] = {
@@ -33,8 +43,38 @@ APP_ALIASES: dict[str, str] = {
     "edge": "edge",
     "microsoft edge": "edge",
     "msedge": "edge",
+    "firefox": "firefox",
+    "mozilla firefox": "firefox",
+    "trinh duyet firefox": "firefox",
+    "brave": "brave",
+    "brave browser": "brave",
+    "trinh duyet brave": "brave",
+    "coccoc": "coccoc",
+    "coc coc": "coccoc",
+    "trinh duyet coccoc": "coccoc",
+    "trinh duyet coc coc": "coccoc",
     "spotify": "spotify",
     "discord": "discord",
+    "zalo": "zalo",
+    "telegram": "telegram",
+    "telegram desktop": "telegram",
+    "word": "word",
+    "microsoft word": "word",
+    "winword": "word",
+    "excel": "excel",
+    "microsoft excel": "excel",
+    "powerpoint": "powerpoint",
+    "microsoft powerpoint": "powerpoint",
+    "power pnt": "powerpoint",
+    "powerpnt": "powerpoint",
+    "outlook": "outlook",
+    "microsoft outlook": "outlook",
+    "vscode": "vscode",
+    "vs code": "vscode",
+    "visual studio code": "vscode",
+    "code": "vscode",
+    "vlc": "vlc",
+    "vlc media player": "vlc",
     "paint": "paint",
     "mspaint": "paint",
     "settings": "settings",
@@ -48,13 +88,36 @@ APP_COMMANDS: dict[str, tuple[str, ...]] = {
     "explorer": ("explorer.exe",),
     "chrome": ("chrome.exe", "chrome"),
     "edge": ("msedge.exe", "msedge"),
+    "firefox": ("firefox.exe", "firefox"),
+    "brave": ("brave.exe", "brave"),
+    "coccoc": ("coccoc.exe",),
     "spotify": ("spotify.exe", "spotify"),
     "discord": ("discord.exe", "discord"),
+    "zalo": ("zalo.exe",),
+    "telegram": ("telegram.exe",),
+    "word": ("winword.exe",),
+    "excel": ("excel.exe",),
+    "powerpoint": ("powerpnt.exe",),
+    "outlook": ("outlook.exe",),
+    "vscode": ("code.exe", "code"),
+    "vlc": ("vlc.exe",),
     "paint": ("mspaint.exe",),
     "settings": ("ms-settings:",),
 }
 
+FILE_ACTIONS = frozenset({"write_file", "append_file", "read_file", "list_files"})
+
 MODIFIER_KEYS = {"ctrl", "alt", "shift", "win"}
+_MODIFIER_ORDER = ("ctrl", "alt", "shift", "win")
+
+# Tổ hợp nguy hiểm: mở Run / menu hệ thống / lưu / thoát / Task Manager…
+BLOCKED_KEY_COMBOS: tuple[frozenset[str], ...] = (
+    frozenset({"win", "r"}),
+    frozenset({"win", "x"}),
+    frozenset({"win", "s"}),
+    frozenset({"win", "q"}),
+    frozenset({"ctrl", "esc"}),
+)
 
 KEY_ALIASES: dict[str, str] = {
     "ctrl": "ctrl",
@@ -115,6 +178,11 @@ for _n in range(1, 25):
 
 class PlanError(ValueError):
     """Kế hoạch do LLM đề xuất không hợp lệ hoặc không an toàn."""
+
+
+def allowed_apps_text() -> str:
+    """Comma-separated canonical allow-listed app names for prompts."""
+    return ", ".join(sorted(set(APP_ALIASES.values())))
 
 
 def _normalize_app_name(name: Any) -> str:
@@ -191,12 +259,30 @@ def _validate_keys(value: Any) -> str:
         if canonical is None:
             raise PlanError(f"Phím '{part}' không nằm trong danh sách cho phép.")
         keys.append(canonical)
+    if len(set(keys)) != len(keys):
+        raise PlanError("Tổ hợp phím bị trùng phím.")
     if all(k in MODIFIER_KEYS for k in keys):
         raise PlanError("Tổ hợp chỉ có phím bổ trợ — cần thêm phím chính.")
-    return "+".join(keys)
+    # Chuẩn hoá thứ tự: phím bổ trợ trước (ctrl, alt, shift, win), rồi phím chính.
+    mods = [m for m in _MODIFIER_ORDER if m in keys]
+    others = [k for k in keys if k not in MODIFIER_KEYS]
+    ordered = mods + others
+    key_set = frozenset(ordered)
+    if any(key_set == blocked for blocked in BLOCKED_KEY_COMBOS):
+        raise PlanError("Tổ hợp phím này bị chặn vì lý do an toàn.")
+    return "+".join(ordered)
 
 
-def validate_action(raw: Any) -> dict[str, Any]:
+def _validate_duration(value: Any) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise PlanError("'duration' phải là số.")
+    seconds = float(value)
+    if seconds != seconds:  # NaN
+        raise PlanError("'duration' phải là số.")
+    return round(max(MIN_DRAG_S, min(MAX_DRAG_S, seconds)), 2)
+
+
+def validate_action(raw: Any, *, allow_files: bool = True) -> dict[str, Any]:
     """Validate one action and return a canonical copy (never trust the LLM)."""
     if not isinstance(raw, dict):
         raise PlanError("Mỗi thao tác phải là một object JSON.")
@@ -207,7 +293,7 @@ def validate_action(raw: Any) -> dict[str, Any]:
         if app is None:
             raise PlanError(
                 "App không được hỗ trợ. Chỉ mở được: "
-                + ", ".join(sorted(set(APP_ALIASES.values())))
+                + allowed_apps_text()
                 + "."
             )
         return {"type": "open_app", "app": app}
@@ -217,8 +303,6 @@ def validate_action(raw: Any) -> dict[str, Any]:
 
     if kind == "type_text":
         text = _require_str(raw.get("text"), "text", max_len=MAX_TEXT_CHARS)
-        if not text:
-            raise PlanError("Thiếu chữ cần gõ.")
         return {"type": "type_text", "text": text}
 
     if kind == "press_keys":
@@ -244,6 +328,21 @@ def validate_action(raw: Any) -> dict[str, Any]:
         y = _require_int(raw.get("y"), "y", low=0, high=65535)
         return {"type": "move", "x": x, "y": y}
 
+    if kind == "drag":
+        x1 = _require_int(raw.get("x1"), "x1", low=0, high=65535)
+        y1 = _require_int(raw.get("y1"), "y1", low=0, high=65535)
+        x2 = _require_int(raw.get("x2"), "x2", low=0, high=65535)
+        y2 = _require_int(raw.get("y2"), "y2", low=0, high=65535)
+        duration = _validate_duration(raw.get("duration", 0.3))
+        return {
+            "type": "drag",
+            "x1": x1,
+            "y1": y1,
+            "x2": x2,
+            "y2": y2,
+            "duration": duration,
+        }
+
     if kind == "scroll":
         amount = _require_int(raw.get("amount"), "amount", low=-MAX_SCROLL, high=MAX_SCROLL)
         if amount == 0:
@@ -257,10 +356,33 @@ def validate_action(raw: Any) -> dict[str, Any]:
         seconds = max(0.05, min(MAX_WAIT_S, float(value)))
         return {"type": "wait", "seconds": round(seconds, 2)}
 
+    if kind in FILE_ACTIONS:
+        if not allow_files:
+            raise PlanError("Thao tác đọc/ghi file đang tắt trong cấu hình.")
+        if kind == "list_files":
+            try:
+                path = validate_dir_path(raw.get("path", ""))
+            except WorkspaceError as exc:
+                raise PlanError(str(exc)) from exc
+            return {"type": "list_files", "path": path}
+        try:
+            path = validate_relative_path(raw.get("path"))
+        except WorkspaceError as exc:
+            raise PlanError(str(exc)) from exc
+        if kind == "read_file":
+            return {"type": "read_file", "path": path}
+        try:
+            content = validate_content(raw.get("content"))
+        except WorkspaceError as exc:
+            raise PlanError(str(exc)) from exc
+        return {"type": kind, "path": path, "content": content}
+
     raise PlanError(f"Loại thao tác '{kind}' không được phép.")
 
 
-def validate_actions(raw: Any, *, max_steps: int = 6) -> list[dict[str, Any]]:
+def validate_actions(
+    raw: Any, *, max_steps: int = 8, allow_files: bool = True
+) -> list[dict[str, Any]]:
     """Validate a full plan; reject the whole plan when any step is unsafe."""
     if raw is None:
         return []
@@ -269,7 +391,7 @@ def validate_actions(raw: Any, *, max_steps: int = 6) -> list[dict[str, Any]]:
     limit = max(1, min(int(max_steps), MAX_STEPS))
     if len(raw) > limit:
         raise PlanError(f"Tối đa {limit} thao tác mỗi lệnh.")
-    return [validate_action(item) for item in raw]
+    return [validate_action(item, allow_files=allow_files) for item in raw]
 
 
 def validate_step_count(actions: list[dict[str, Any]], config_limit: int) -> list[dict[str, Any]]:

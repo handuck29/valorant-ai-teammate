@@ -83,7 +83,10 @@ def test_control_config_has_no_enabled_flag():
     cfg = AppConfig()
     assert not hasattr(cfg.control, "enabled")
     assert cfg.control.session_minutes == 15.0
-    assert cfg.control.max_steps == 6
+    assert cfg.control.max_steps == 8
+    assert cfg.control.screen_feedback is True
+    assert cfg.control.settle_ms == 500
+    assert cfg.control.allow_files is True
     assert cfg.control.allow_voice is True
     assert cfg.control.block_in_valorant is True
 
@@ -136,14 +139,62 @@ def test_validate_valid_actions():
     assert validate_action({"type": "scroll", "amount": -20})["amount"] == -20
     assert validate_action({"type": "wait", "seconds": 99})["seconds"] == 5.0
     assert validate_action({"type": "wait", "seconds": -3})["seconds"] == 0.05
+    assert validate_action(
+        {"type": "drag", "x1": 10, "y1": 20, "x2": 300, "y2": 200, "duration": 0.5}
+    ) == {
+        "type": "drag",
+        "x1": 10,
+        "y1": 20,
+        "x2": 300,
+        "y2": 200,
+        "duration": 0.5,
+    }
+    # Kéo quá lâu/quá ngắn bị kẹp trong 0.05..2.0.
+    assert validate_action(
+        {"type": "drag", "x1": 0, "y1": 0, "x2": 1, "y2": 1, "duration": 99}
+    )["duration"] == 2.0
+    assert validate_action(
+        {"type": "drag", "x1": 0, "y1": 0, "x2": 1, "y2": 1, "duration": 0.001}
+    )["duration"] == 0.05
+    # App mở rộng (v0.5.0).
+    assert canonical_app("Firefox") == "firefox"
+    assert canonical_app("winword.exe") == "word"
+    assert canonical_app("PowerPoint") == "powerpoint"
+    assert canonical_app("VS Code") == "vscode"
+    assert canonical_app("telegram desktop") == "telegram"
+    assert canonical_app("zalo") == "zalo"
+    assert canonical_app("cốc cốc") == "coccoc"
+    assert canonical_app("terminal") is None
+    assert canonical_app("regedit") is None
+    # Thao tác file văn bản trong workspace.
+    assert validate_action(
+        {"type": "write_file", "path": "note.txt", "content": "xin chào"}
+    ) == {"type": "write_file", "path": "note.txt", "content": "xin chào"}
+    assert validate_action({"type": "read_file", "path": "sub/note.md"}) == {
+        "type": "read_file",
+        "path": "sub/note.md",
+    }
+    assert validate_action({"type": "list_files", "path": ""}) == {
+        "type": "list_files",
+        "path": "",
+    }
 
 
 @pytest.mark.parametrize(
     "action",
     [
         {"type": "run_shell", "cmd": "del *"},
-        {"type": "write_file", "path": "a.txt", "content": "x"},
+        {"type": "write_file", "path": "../escape.txt", "content": "x"},
+        {"type": "write_file", "path": "C:\\Windows\\x.txt", "content": "x"},
+        {"type": "write_file", "path": "script.exe", "content": "x"},
+        {"type": "write_file", "path": "a.txt", "content": "x" * 4001},
+        {"type": "read_file", "path": "secret.env"},
+        {"type": "read_file", "path": "/etc/passwd.txt"},
+        {"type": "append_file", "path": "con.txt", "content": "x"},
         {"type": "open_app", "app": "powershell"},
+        {"type": "open_app", "app": "cmd.exe"},
+        {"type": "open_app", "app": "regedit"},
+        {"type": "open_app", "app": "terminal"},
         {"type": "open_url", "url": "file:///etc/passwd"},
         {"type": "open_url", "url": "javascript:alert(1)"},
         {"type": "open_url", "url": "ftp://example.com"},
@@ -154,12 +205,23 @@ def test_validate_valid_actions():
         {"type": "press_keys", "keys": "ctrl"},
         {"type": "press_keys", "keys": "ctrl+khongco"},
         {"type": "press_keys", "keys": "ctrl+a+b+c+d"},
+        {"type": "press_keys", "keys": "win+r"},
+        {"type": "press_keys", "keys": "r+win"},
+        {"type": "press_keys", "keys": "win+x"},
+        {"type": "press_keys", "keys": "win+s"},
+        {"type": "press_keys", "keys": "win+q"},
+        {"type": "press_keys", "keys": "ctrl+esc"},
+        {"type": "press_keys", "keys": "esc+ctrl"},
+        {"type": "press_keys", "keys": "ctrl+ctrl+s"},
         {"type": "click", "x": -1, "y": 0},
         {"type": "click", "x": 10, "y": 70000},
         {"type": "click", "x": 10, "y": 10, "clicks": 3},
         {"type": "click", "x": 10, "y": 10, "button": "side"},
         {"type": "click", "x": 1.5, "y": 10},
         {"type": "click", "x": True, "y": 10},
+        {"type": "drag", "x1": 0, "y1": 0, "x2": 10},
+        {"type": "drag", "x1": 0, "y1": 0, "x2": -5, "y2": 10},
+        {"type": "drag", "x1": 0, "y1": 0, "x2": 5, "y2": 5, "duration": "lâu"},
         {"type": "move", "x": 10},
         {"type": "scroll", "amount": 0},
         {"type": "scroll", "amount": 21},
@@ -178,8 +240,25 @@ def test_validate_actions_limits_and_all_or_nothing():
     with pytest.raises(PlanError):
         validate_actions([{"type": "open_app", "app": "notepad"}] * 3, max_steps=2)
     with pytest.raises(PlanError):
-        validate_actions([{"type": "open_app", "app": "notepad"}] * 13, max_steps=12)
+        validate_actions([{"type": "open_app", "app": "notepad"}] * 16, max_steps=15)
+    assert (
+        len(
+            validate_actions(
+                [{"type": "open_app", "app": "notepad"}] * 15, max_steps=15
+            )
+        )
+        == 15
+    )
     assert validate_actions(None) == []
+    # allow_files=False chặn mọi thao tác file.
+    with pytest.raises(PlanError):
+        validate_action(
+            {"type": "read_file", "path": "a.txt"}, allow_files=False
+        )
+    with pytest.raises(PlanError):
+        validate_actions(
+            [{"type": "list_files", "path": ""}], allow_files=False
+        )
     # Một hành động xấu làm hỏng cả kế hoạch.
     with pytest.raises(PlanError):
         validate_actions(
@@ -204,6 +283,7 @@ def test_unsupported_backend_is_safe():
         lambda: backend.click(0, 0),
         lambda: backend.move(0, 0),
         lambda: backend.scroll(1),
+        lambda: backend.drag(0, 0, 10, 10),
     ):
         with pytest.raises(DesktopError):
             call()
@@ -411,6 +491,11 @@ class FakeDesktop:
     def scroll(self, amount: int) -> str:
         return self._record("scroll", amount)
 
+    def drag(
+        self, x1: int, y1: int, x2: int, y2: int, *, duration: float = 0.3
+    ) -> str:
+        return self._record("drag", x1, y1, x2, y2, duration)
+
     def release_all(self) -> None:
         self.released += 1
 
@@ -422,6 +507,7 @@ def _plan(*actions, say="Xong rồi nhé."):
 def _config(**control) -> AppConfig:
     cfg = AppConfig()
     cfg.control.step_delay_ms = 0
+    cfg.control.screen_feedback = False  # mặc định test dùng kế hoạch chữ
     for key, value in control.items():
         setattr(cfg.control, key, value)
     return cfg

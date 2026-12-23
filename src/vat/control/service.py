@@ -3,6 +3,12 @@
 Mọi lệnh (dashboard hay giọng nói) đều đi qua đây. Quyền được kiểm tra lại
 trước từng bước; input bị chặn khi VALORANT đang foreground; mọi thao tác được
 ghi audit (không ghi API key).
+
+Hai chế độ thực thi:
+- "agent" (mặc định khi `control.screen_feedback` bật): vòng lặp thị giác kiểu
+  Skydive — chụp màn hình → LLM chọn đúng một thao tác → thực thi → chụp lại.
+- "plan" (dự phòng/khi tắt xem màn hình): LLM lập kế hoạch JSON nhiều bước rồi
+  thực thi tuần tự. Chỉ dùng làm fallback khi chế độ agent chưa chạy bước nào.
 """
 
 from __future__ import annotations
@@ -18,16 +24,36 @@ from typing import Any, Callable
 import httpx
 
 from vat.config import AppConfig
-from vat.control.actions import PlanError, validate_action
+from vat.control.actions import FILE_ACTIONS, PlanError, validate_action
+from vat.control.agent import (
+    AgentStep,
+    build_agent_messages,
+    parse_agent_step,
+    scale_action,
+)
 from vat.control.desktop import DesktopBackend, DesktopError, create_backend
+from vat.control.files import (
+    MAX_READ_RESULT_CHARS,
+    WorkspaceFiles,
+    clip_text,
+    default_workspace_dir,
+)
 from vat.control.intent import detect_control_intent
 from vat.control.permission import ControlPermission, PermissionSnapshot
-from vat.control.planner import ControlPlan, DEFAULT_SAY, plan_command
+from vat.control.planner import (
+    ControlPlan,
+    DEFAULT_SAY,
+    DENIED_SAY,
+    DONE_SAY,
+    plan_command,
+)
 from vat.providers.base import Provider
 from vat.util.text import cap_words, tokens
 
 # Các hành động gửi input vào cửa sổ đang focus.
-INPUT_ACTIONS = {"type_text", "press_keys", "click", "move", "scroll"}
+INPUT_ACTIONS = {"type_text", "press_keys", "click", "move", "scroll", "drag"}
+# Token budget cho một lượt JSON của vòng lặp agent (ngắn hơn chat thường).
+AGENT_MAX_TOKENS = 220
 
 
 class ControlUnavailable(RuntimeError):
@@ -62,6 +88,8 @@ class ControlJob:
     text: str
     source: str
     status: str = "queued"
+    mode: str = ""  # "agent" | "plan"
+    note: str = ""
     say: str = ""
     error: str = ""
     steps: list[ControlStep] = field(default_factory=list)
@@ -80,6 +108,8 @@ class ControlJob:
             "text": self.text,
             "source": self.source,
             "status": self.status,
+            "mode": self.mode,
+            "note": self.note,
             "say": self.say,
             "error": self.error,
             "steps": [s.to_dict() for s in self.steps],
@@ -185,6 +215,8 @@ class ControlService:
         agent_sync: Callable[[bool, float | None], str] | None = None,
         agent_sync_async: bool = True,
         clock: Callable[[], float] = time.monotonic,
+        capture_screen: Callable[..., Any] | None = None,
+        workspace_dir: Path | None = None,
     ) -> None:
         self.permission = permission
         self._config_provider = config_provider
@@ -200,9 +232,13 @@ class ControlService:
         )
         self._agent_sync_async = agent_sync_async
         self.agent_sync_status = "off"
+        self._capture_screen = capture_screen
+        self._workspace_dir = Path(workspace_dir) if workspace_dir is not None else None
 
         self._job_lock = threading.RLock()
         self._audit_lock = threading.Lock()
+        self._screen_lock = threading.Lock()
+        self._last_screen: bytes | None = None
         self._job: ControlJob | None = None
         self._active_stop: threading.Event | None = None
         self._last_text = ""
@@ -213,6 +249,12 @@ class ControlService:
     # --- helpers ---------------------------------------------------------
     def _config(self) -> AppConfig:
         return self._config_provider()
+
+    @property
+    def workspace_dir(self) -> Path:
+        if self._workspace_dir is not None:
+            return self._workspace_dir
+        return default_workspace_dir()
 
     def _available(self) -> tuple[bool, str]:
         try:
@@ -255,6 +297,66 @@ class ControlService:
         except Exception:
             pass
 
+    # --- screen buffer (RAM only) ---------------------------------------
+    def _set_screen(self, jpeg: bytes | None) -> None:
+        with self._screen_lock:
+            self._last_screen = bytes(jpeg) if jpeg else None
+
+    def _clear_screen(self) -> None:
+        with self._screen_lock:
+            self._last_screen = None
+
+    def latest_screen(self) -> bytes | None:
+        """Latest screenshot kept in RAM for the dashboard preview (never on disk)."""
+        with self._screen_lock:
+            return self._last_screen
+
+    # --- vision / agent helpers -----------------------------------------
+    def _screen_size(self) -> tuple[int, int]:
+        try:
+            width, height = self.backend.screen_size()
+            return int(width), int(height)
+        except Exception:
+            return 0, 0
+
+    def _capture_frame(self, cfg: AppConfig) -> Any:
+        capture = self._capture_screen
+        if capture is None:
+            from vat.vision.capture import capture_screen_jpeg
+
+            capture = capture_screen_jpeg
+        max_width = int(getattr(cfg.vision, "max_width", 1280) or 1280)
+        quality = int(getattr(cfg.vision, "jpeg_quality", 80) or 80)
+        return capture(max_width=max_width, quality=quality)
+
+    def _call_chat_image(
+        self, provider: Provider, messages: list[dict], jpeg: bytes, cfg: AppConfig
+    ) -> str:
+        model = str(getattr(cfg.vision, "model", "") or "")
+        detail = str(getattr(cfg.vision, "detail", "auto") or "auto")
+        try:
+            return provider.chat_image(
+                messages,
+                jpeg,
+                model=model,
+                detail=detail,
+                max_tokens=AGENT_MAX_TOKENS,
+            )
+        except TypeError as exc:
+            # Provider cũ/custom chưa nhận max_tokens: gọi lại đúng chữ ký cũ.
+            if "max_tokens" not in str(exc):
+                raise
+            return provider.chat_image(messages, jpeg, model=model, detail=detail)
+
+    def _valorant_foreground(self, cfg: AppConfig) -> bool:
+        if not bool(getattr(cfg.control, "block_in_valorant", True)):
+            return False
+        try:
+            foreground = self.backend.foreground_process()
+        except Exception:
+            return False
+        return _is_valorant(foreground)
+
     def _sync_agent(self, enabled: bool, ttl_s: float | None = None) -> None:
         self.agent_sync_status = "pending"
         if not self._agent_sync_async:
@@ -283,6 +385,7 @@ class ControlService:
     def _handle_expired(self, snap: PermissionSnapshot) -> None:
         if self._active_stop is not None:
             self._active_stop.set()
+        self._clear_screen()
         self._release()
         cancelled = self._cancel_job("Hết thời hạn — đã dừng điều khiển máy.")
         self._sync_agent(False)
@@ -300,6 +403,7 @@ class ControlService:
             job.status = "stopped"
             job.say = message
             job.finished_at = self._clock()
+        self._clear_screen()
         self._emit("may", message, "control")
         return True
 
@@ -328,6 +432,7 @@ class ControlService:
                 True, reason=reason or "Bật từ dashboard", ttl_s=ttl_s
             )
             self._was_enabled = True
+            self._clear_screen()
             # Re-enabling while a job is running must not orphan its stop
             # event: the emergency Stop button has to keep cancelling it.
             with self._job_lock:
@@ -347,6 +452,7 @@ class ControlService:
 
         if self._active_stop is not None:
             self._active_stop.set()
+        self._clear_screen()
         self._release()
         snap = self.permission.set(False, reason=reason or "Tắt từ dashboard")
         self._was_enabled = False
@@ -365,6 +471,7 @@ class ControlService:
     def shutdown(self) -> None:
         """App is closing: release input and turn the permission off."""
         try:
+            self._clear_screen()
             if self.permission.snapshot().enabled:
                 self.set_permission(False, reason="Ứng dụng tắt")
             else:
@@ -417,6 +524,7 @@ class ControlService:
                 created_at=now,
             )
             self._job = job
+            self._clear_screen()
             thread = threading.Thread(
                 target=self._run_job,
                 args=(job, clean, stop_event),
@@ -505,71 +613,277 @@ class ControlService:
                 )
                 return
 
-            plan: ControlPlan = plan_command(
-                provider,
-                text,
-                persona=persona,
-                ai_name=str(getattr(cfg.may, "name", "may") or "may").capitalize(),
-                max_steps=int(getattr(cfg.control, "max_steps", 6) or 6),
-            )
-            if plan.error and not plan.actions:
-                self._finish_job(
-                    job,
-                    "error",
-                    cap_words(plan.say or DEFAULT_SAY, 15),
-                    error=plan.error,
-                )
-                return
-            if not plan.actions:
-                self._finish_job(job, "done", cap_words(plan.say or "", 15))
-                return
+            ai_name = str(getattr(cfg.may, "name", "may") or "may").capitalize()
+            ctl = cfg.control
+            try:
+                max_steps = int(getattr(ctl, "max_steps", 8) or 8)
+            except (TypeError, ValueError):
+                max_steps = 8
+            max_steps = max(1, min(15, max_steps))
+            allow_files = bool(getattr(ctl, "allow_files", True))
 
-            delay_s = max(0, int(getattr(cfg.control, "step_delay_ms", 250) or 0)) / 1000.0
-            for index, raw_action in enumerate(plan.actions):
-                if stop_event.is_set():
-                    self._finish_job(job, "stopped", "Đã dừng điều khiển máy.")
-                    return
-                if not self._effective_snapshot().enabled:
-                    self._finish_job(job, "stopped", "Quyền điều khiển đã tắt.")
-                    return
-                if index > 0 and delay_s > 0 and stop_event.wait(delay_s):
-                    self._finish_job(job, "stopped", "Đã dừng điều khiển máy.")
-                    return
-                try:
-                    action = validate_action(raw_action)
-                except PlanError as exc:
-                    self._finish_job(
-                        job, "error", "Lệnh này mình chưa làm được.", error=str(exc)
+            if bool(getattr(ctl, "screen_feedback", True)):
+                if self._valorant_foreground(cfg):
+                    job.note = (
+                        "VALORANT đang foreground — không chụp màn hình game, "
+                        "dùng kế hoạch chữ."
                     )
-                    return
-                step = ControlStep(action=action, started_at=self._clock())
-                job.steps.append(step)
-                try:
-                    detail = self._execute(action, cfg, stop_event)
-                    step.ok = True
-                    step.detail = detail
-                except Exception as exc:  # noqa: BLE001 - stop on first failed step
-                    step.ok = False
-                    step.detail = str(exc)
-                    step.finished_at = self._clock()
-                    self._finish_job(
+                else:
+                    job.mode = "agent"
+                    outcome = self._run_agent_job(
                         job,
-                        "stopped" if stop_event.is_set() else "error",
-                        cap_words(
-                            "Mình dừng lại: " + str(exc),
-                            15,
-                        ),
-                        error=str(exc),
+                        text,
+                        provider=provider,
+                        persona=persona,
+                        ai_name=ai_name,
+                        cfg=cfg,
+                        max_steps=max_steps,
+                        allow_files=allow_files,
+                        stop_event=stop_event,
                     )
-                    return
-                step.finished_at = self._clock()
+                    if outcome != "fallback":
+                        return
+                    self._clear_screen()
 
-            done_say = cap_words(plan.say or f"Xong {len(plan.actions)} thao tác.", 15)
-            self._finish_job(job, "done", done_say)
+            job.mode = "plan"
+            self._run_plan_job(
+                job,
+                text,
+                provider=provider,
+                persona=persona,
+                ai_name=ai_name,
+                cfg=cfg,
+                max_steps=max_steps,
+                allow_files=allow_files,
+                stop_event=stop_event,
+            )
         except Exception as exc:  # noqa: BLE001 - never kill the worker silently
             self._finish_job(
                 job, "error", "Mình gặp lỗi khi điều khiển máy.", error=str(exc)
             )
+
+    def _run_agent_job(
+        self,
+        job: ControlJob,
+        text: str,
+        *,
+        provider: Provider,
+        persona: str,
+        ai_name: str,
+        cfg: AppConfig,
+        max_steps: int,
+        allow_files: bool,
+        stop_event: threading.Event,
+    ) -> str:
+        """Visual observe → act → observe loop. Returns "fallback" or "handled"."""
+        try:
+            settle_ms = int(getattr(cfg.control, "settle_ms", 500) or 0)
+        except (TypeError, ValueError):
+            settle_ms = 500
+        settle_s = max(0, min(3000, settle_ms)) / 1000.0
+        history: list[dict[str, Any]] = []
+        for step_index in range(max_steps):
+            if stop_event.is_set():
+                self._finish_job(job, "stopped", "Đã dừng điều khiển máy.")
+                return "handled"
+            if not self._effective_snapshot().enabled:
+                self._finish_job(job, "stopped", "Quyền điều khiển đã tắt.")
+                return "handled"
+            if self._valorant_foreground(cfg):
+                if not job.steps:
+                    job.note = (
+                        "VALORANT đang foreground — không chụp màn hình game, "
+                        "dùng kế hoạch chữ."
+                    )
+                    return "fallback"
+                self._finish_job(
+                    job,
+                    "error",
+                    "VALORANT đang foreground — mình dừng xem màn hình.",
+                    error="VALORANT đang foreground: không gửi ảnh màn hình game lên API.",
+                )
+                return "handled"
+            try:
+                frame = self._capture_frame(cfg)
+                jpeg = frame.jpeg
+                frame_w, frame_h = int(frame.width), int(frame.height)
+                if not isinstance(jpeg, (bytes, bytearray)) or not jpeg:
+                    raise ValueError("ảnh chụp rỗng")
+            except Exception as exc:  # noqa: BLE001 - fallback or stop cleanly
+                if not job.steps:
+                    job.note = (
+                        f"Không chụp được màn hình ({exc}) — chuyển sang lập kế hoạch chữ."
+                    )
+                    return "fallback"
+                self._finish_job(
+                    job, "error", "Mình không chụp lại được màn hình.", error=str(exc)
+                )
+                return "handled"
+            jpeg = bytes(jpeg)
+            self._set_screen(jpeg)
+            screen_w, screen_h = self._screen_size()
+            messages = build_agent_messages(
+                text,
+                persona=persona,
+                ai_name=ai_name,
+                max_steps=max_steps,
+                step_index=step_index,
+                history=history,
+                frame_size=(frame_w, frame_h),
+                screen_size=(screen_w, screen_h),
+                allow_files=allow_files,
+            )
+            try:
+                raw = self._call_chat_image(provider, messages, jpeg, cfg)
+            except Exception as exc:  # noqa: BLE001
+                if not job.steps:
+                    job.note = (
+                        f"Model chưa xem được ảnh ({exc}) — chuyển sang lập kế hoạch chữ."
+                    )
+                    return "fallback"
+                self._finish_job(
+                    job, "error", "Mình không xem tiếp được màn hình.", error=str(exc)
+                )
+                return "handled"
+            if isinstance(raw, str):
+                step = parse_agent_step(raw, allow_files=allow_files)
+            else:
+                step = AgentStep(
+                    say=DENIED_SAY, error="LLM trả về dữ liệu không phải chuỗi"
+                )
+            if step.error and not job.steps:
+                job.note = (
+                    f"Bước đầu chưa đọc được ({step.error}) — chuyển sang lập kế hoạch chữ."
+                )
+                return "fallback"
+            if step.error:
+                self._finish_job(
+                    job, "error", step.say or DENIED_SAY, error=step.error
+                )
+                return "handled"
+            if step.done or step.action is None:
+                self._finish_job(job, "done", step.say or DONE_SAY)
+                return "handled"
+
+            if stop_event.is_set():
+                self._finish_job(job, "stopped", "Đã dừng điều khiển máy.")
+                return "handled"
+            if not self._effective_snapshot().enabled:
+                self._finish_job(job, "stopped", "Quyền điều khiển đã tắt.")
+                return "handled"
+
+            action = scale_action(
+                step.action,
+                frame_size=(frame_w, frame_h),
+                screen_size=(screen_w, screen_h),
+            )
+            job_step = ControlStep(action=action, started_at=self._clock())
+            job.steps.append(job_step)
+            try:
+                detail = self._execute(action, cfg, stop_event)
+                job_step.ok = True
+                job_step.detail = detail
+            except Exception as exc:  # noqa: BLE001 - stop on first failed step
+                job_step.ok = False
+                job_step.detail = str(exc)
+                job_step.finished_at = self._clock()
+                self._finish_job(
+                    job,
+                    "stopped" if stop_event.is_set() else "error",
+                    cap_words("Mình dừng lại: " + str(exc), 15),
+                    error=str(exc),
+                )
+                return "handled"
+            job_step.finished_at = self._clock()
+            history.append(
+                {
+                    "step": len(job.steps),
+                    "action": action,
+                    "ok": True,
+                    "detail": detail,
+                }
+            )
+            if step_index + 1 < max_steps and settle_s > 0 and stop_event.wait(settle_s):
+                self._finish_job(job, "stopped", "Đã dừng điều khiển máy.")
+                return "handled"
+
+        self._finish_job(
+            job, "done", cap_words(f"Xong {len(job.steps)} thao tác.", 15)
+        )
+        return "handled"
+
+    def _run_plan_job(
+        self,
+        job: ControlJob,
+        text: str,
+        *,
+        provider: Provider,
+        persona: str,
+        ai_name: str,
+        cfg: AppConfig,
+        max_steps: int,
+        allow_files: bool,
+        stop_event: threading.Event,
+    ) -> None:
+        plan: ControlPlan = plan_command(
+            provider,
+            text,
+            persona=persona,
+            ai_name=ai_name,
+            max_steps=max_steps,
+            allow_files=allow_files,
+        )
+        if plan.error and not plan.actions:
+            self._finish_job(
+                job,
+                "error",
+                cap_words(plan.say or DEFAULT_SAY, 15),
+                error=plan.error,
+            )
+            return
+        if not plan.actions:
+            self._finish_job(job, "done", cap_words(plan.say or "", 15))
+            return
+
+        delay_s = max(0, int(getattr(cfg.control, "step_delay_ms", 250) or 0)) / 1000.0
+        for index, raw_action in enumerate(plan.actions):
+            if stop_event.is_set():
+                self._finish_job(job, "stopped", "Đã dừng điều khiển máy.")
+                return
+            if not self._effective_snapshot().enabled:
+                self._finish_job(job, "stopped", "Quyền điều khiển đã tắt.")
+                return
+            if index > 0 and delay_s > 0 and stop_event.wait(delay_s):
+                self._finish_job(job, "stopped", "Đã dừng điều khiển máy.")
+                return
+            try:
+                action = validate_action(raw_action, allow_files=allow_files)
+            except PlanError as exc:
+                self._finish_job(
+                    job, "error", "Lệnh này mình chưa làm được.", error=str(exc)
+                )
+                return
+            step = ControlStep(action=action, started_at=self._clock())
+            job.steps.append(step)
+            try:
+                detail = self._execute(action, cfg, stop_event)
+                step.ok = True
+                step.detail = detail
+            except Exception as exc:  # noqa: BLE001 - stop on first failed step
+                step.ok = False
+                step.detail = str(exc)
+                step.finished_at = self._clock()
+                self._finish_job(
+                    job,
+                    "stopped" if stop_event.is_set() else "error",
+                    cap_words("Mình dừng lại: " + str(exc), 15),
+                    error=str(exc),
+                )
+                return
+            step.finished_at = self._clock()
+
+        done_say = cap_words(plan.say or f"Xong {len(plan.actions)} thao tác.", 15)
+        self._finish_job(job, "done", done_say)
 
     def _finish_job(
         self,
@@ -579,6 +893,7 @@ class ControlService:
         *,
         error: str = "",
     ) -> None:
+        self._clear_screen()
         with self._job_lock:
             if job.status == "stopped" or job.finishing:
                 return
@@ -612,7 +927,9 @@ class ControlService:
                 id=job.id,
                 source=job.source,
                 text=job.text,
+                mode=job.mode,
                 status=status,
+                note=job.note,
                 say=job.say,
                 error=job.error,
                 steps=[s.to_dict() for s in job.steps],
@@ -635,6 +952,13 @@ class ControlService:
                 raise ControlBlocked(
                     "VALORANT đang foreground — không gửi phím/chuột vào game."
                 )
+        if kind in FILE_ACTIONS and not bool(
+            getattr(cfg.control, "allow_files", True)
+        ):
+            # Re-checked per step: config can change while a job is running.
+            raise ControlBlocked(
+                "Thao tác đọc/ghi file đang tắt trong cấu hình."
+            )
 
         if kind == "wait":
             seconds = float(action.get("seconds", 0.5))
@@ -658,8 +982,30 @@ class ControlService:
             )
         if kind == "move":
             return self.backend.move(int(action["x"]), int(action["y"]))
+        if kind == "drag":
+            return self.backend.drag(
+                int(action["x1"]),
+                int(action["y1"]),
+                int(action["x2"]),
+                int(action["y2"]),
+                duration=float(action.get("duration", 0.3)),
+            )
         if kind == "scroll":
             return self.backend.scroll(int(action["amount"]))
+        if kind in FILE_ACTIONS:
+            files = WorkspaceFiles(self.workspace_dir)
+            if kind == "write_file":
+                return files.write_file(action["path"], action.get("content", ""))
+            if kind == "append_file":
+                return files.append_file(action["path"], action.get("content", ""))
+            if kind == "read_file":
+                content = files.read_file(action["path"])
+                header = f"Nội dung {action['path']} ({len(content)} ký tự):\n"
+                room = max(0, MAX_READ_RESULT_CHARS - len(header))
+                return header + clip_text(content, room)
+            return clip_text(
+                files.list_files(action.get("path", "")), MAX_READ_RESULT_CHARS
+            )
         raise PlanError(f"Loại thao tác '{kind}' không được phép.")
 
     # --- status ----------------------------------------------------------
@@ -679,6 +1025,7 @@ class ControlService:
             "available_reason": why,
             "backend": getattr(self.backend, "name", "unknown"),
             "busy": busy,
+            "has_screen": self.latest_screen() is not None,
             "job": job_data,
             "agent_sync": self.agent_sync_status,
             "last_error": self.last_error,

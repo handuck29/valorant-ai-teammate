@@ -28,6 +28,9 @@ class FakeDesktop:
     def available(self) -> tuple[bool, str]:
         return True, ""
 
+    def screen_size(self) -> tuple[int, int]:
+        return 1920, 1080
+
     def foreground_process(self) -> str:
         return ""
 
@@ -57,6 +60,11 @@ class FakeDesktop:
 
     def scroll(self, amount: int) -> str:
         return self._record("scroll", amount)
+
+    def drag(
+        self, x1: int, y1: int, x2: int, y2: int, *, duration: float = 0.3
+    ) -> str:
+        return self._record("drag", x1, y1, x2, y2, duration)
 
     def release_all(self) -> None:
         self.released += 1
@@ -94,6 +102,7 @@ def _orch(
 ):
     cfg = cfg or AppConfig()
     cfg.control.step_delay_ms = 0
+    cfg.control.screen_feedback = False  # kế hoạch chữ, không chụp màn hình thật
     cfg.control.agent_url = ""
     cfg.control.allow_voice = allow_voice
     backend = backend or FakeDesktop()

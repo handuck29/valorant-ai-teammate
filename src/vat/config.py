@@ -115,8 +115,11 @@ class ControlConfig:
     """
 
     session_minutes: float = 15.0  # tự tắt sau bao nhiêu phút
-    max_steps: int = 6  # tối đa thao tác mỗi lệnh
-    step_delay_ms: int = 250  # nghỉ giữa các thao tác
+    max_steps: int = 8  # tối đa thao tác mỗi lệnh
+    step_delay_ms: int = 250  # nghỉ giữa các thao tác (chế độ kế hoạch chữ)
+    screen_feedback: bool = True  # vòng lặp thị giác: chụp màn hình quan sát sau mỗi thao tác
+    settle_ms: int = 500  # chờ giao diện ổn định trước khi chụp lại
+    allow_files: bool = True  # cho đọc/ghi file văn bản nhỏ trong workspace
     allow_voice: bool = True  # cho phép lệnh điều khiển bằng giọng nói khi quyền đang bật
     block_in_valorant: bool = True  # không gửi phím/chuột khi VALORANT foreground
     agent_url: str = "http://127.0.0.1:8790"  # PC Agent để đồng bộ quyền (rỗng = tắt)
@@ -214,8 +217,11 @@ def normalize_config(cfg: AppConfig) -> AppConfig:
 
     control = cfg.control
     control.session_minutes = _float_in(control.session_minutes, 1.0, 120.0, 15.0)
-    control.max_steps = _int_in(control.max_steps, 1, 12, 6)
+    control.max_steps = _int_in(control.max_steps, 1, 15, 8)
     control.step_delay_ms = _int_in(control.step_delay_ms, 0, 2000, 250)
+    control.screen_feedback = _flag(control.screen_feedback, True)
+    control.settle_ms = _int_in(control.settle_ms, 0, 3000, 500)
+    control.allow_files = _flag(control.allow_files, True)
     control.allow_voice = _flag(control.allow_voice, True)
     control.block_in_valorant = _flag(control.block_in_valorant, True)
     url = str(control.agent_url or "").strip()[:200]
