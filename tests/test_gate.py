@@ -49,3 +49,10 @@ def test_may_ma_is_negative(gate):
 def test_teammate_reason(gate):
     gate.set_context(teammates=["Khoa"])
     assert gate.check("khoa ơi sang B").reason == "teammate"
+
+
+def test_teammate_in_returns_configured_name(gate):
+    gate.set_context(teammates=["Khoa", "Bin"])
+    assert gate.teammate_in("khoa ơi sang B") == "Khoa"
+    assert gate.teammate_in("ê bin mua súng") == "Bin"
+    assert gate.teammate_in("may ơi vào A") is None

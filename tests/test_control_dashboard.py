@@ -182,7 +182,7 @@ def test_control_defaults_off_and_limits_reported(tmp_path, monkeypatch):
         "max_steps": 8,
         "step_delay_ms": 0,
         "screen_feedback": False,
-        "settle_ms": 500,
+        "settle_ms": 250,
         "allow_files": True,
         "allow_voice": True,
         "block_in_valorant": True,

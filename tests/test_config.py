@@ -197,6 +197,7 @@ def test_example_config_file_loads(monkeypatch):
     assert cfg.vision == defaults.vision
     assert cfg.draw == defaults.draw
     assert cfg.control == defaults.control
+    assert cfg.memory == defaults.memory
     assert cfg.watchdog == defaults.watchdog
 
 
@@ -205,9 +206,9 @@ def test_v040_control_defaults_and_no_enabled_flag(tmp_path: Path):
     c = cfg.control
     assert c.session_minutes == 15.0
     assert c.max_steps == 8
-    assert c.step_delay_ms == 250
+    assert c.step_delay_ms == 100
     assert c.screen_feedback is True
-    assert c.settle_ms == 500
+    assert c.settle_ms == 250
     assert c.allow_files is True
     assert c.allow_voice is True
     assert c.block_in_valorant is True
@@ -314,7 +315,38 @@ settle_ms = "mãi"
     cfg = load_config(path)
     assert cfg.control.session_minutes == 15.0
     assert cfg.control.max_steps == 8
-    assert cfg.control.step_delay_ms == 250
-    assert cfg.control.settle_ms == 500
+    assert cfg.control.step_delay_ms == 100
+    assert cfg.control.settle_ms == 250
     assert cfg.control.screen_feedback is True
     assert cfg.control.allow_files is True
+
+
+def test_v060_memory_defaults_off_and_clamped(tmp_path: Path):
+    cfg = load_config(tmp_path / "missing.toml")
+    assert cfg.memory.enabled is False
+    assert cfg.memory.max_notes == 40
+
+    path = tmp_path / "config.toml"
+    path.write_text(
+        """
+[memory]
+enabled = "có"
+max_notes = 999
+""",
+        encoding="utf-8",
+    )
+    cfg = load_config(path)
+    assert cfg.memory.enabled is False  # giá trị lạ → mặc định an toàn
+    assert cfg.memory.max_notes == 100
+
+    path.write_text("[memory]\nenabled = true\nmax_notes = 1\n", encoding="utf-8")
+    cfg = load_config(path)
+    assert cfg.memory.enabled is True and cfg.memory.max_notes == 5
+
+
+def test_v060_memory_roundtrip(tmp_path: Path):
+    cfg = load_config(tmp_path / "missing.toml")
+    cfg.memory.enabled = True
+    cfg.memory.max_notes = 60
+    again = load_config(save_config(cfg, tmp_path / "config.toml"))
+    assert again.memory.enabled is True and again.memory.max_notes == 60

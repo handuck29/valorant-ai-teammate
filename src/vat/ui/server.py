@@ -15,8 +15,10 @@ from starlette.responses import HTMLResponse, JSONResponse, Response
 from starlette.routing import Route
 
 from vat.config import AppConfig, normalize_config, save_config
+from vat import paths
 from vat.control.permission import ControlPermission
 from vat.control.service import ControlService, ControlUnavailable
+from vat.memory import MemoryRejected, MemoryStore
 from vat.pipeline.gate import Gate
 from vat.pipeline.session import CostMeter, Session
 
@@ -48,6 +50,7 @@ class AppState:
     overlay_status: str = ""
     draw_clear_pending: bool = False
     control: ControlService | None = None
+    memory: MemoryStore | None = None
     control_provider_getter: Callable[[], object] | None = None
     control_audit_path: Path | None = None
     say_sink: Callable[[str], None] | None = None
@@ -138,6 +141,32 @@ def ensure_control(state: AppState) -> ControlService:
     return state.control
 
 
+def ensure_memory(state: AppState) -> MemoryStore:
+    """Single local long-term memory store for this app instance."""
+    if state.memory is None:
+        base = state.config_path.parent if state.config_path is not None else paths.app_dir()
+        state.memory = MemoryStore(
+            Path(base) / "memory.json",
+            max_notes=int(getattr(state.config.memory, "max_notes", 40) or 40),
+        )
+    try:
+        state.memory.set_max_notes(getattr(state.config.memory, "max_notes", 40))
+    except Exception:  # noqa: BLE001 - keep serving dashboard even if disk is read-only
+        pass
+    return state.memory
+
+
+def _memory_payload(state: AppState, store: MemoryStore) -> dict:
+    cfg = state.config.memory
+    notes = store.notes()
+    return {
+        "enabled": bool(cfg.enabled),
+        "max_notes": int(cfg.max_notes),
+        "count": len(notes),
+        "notes": notes,
+    }
+
+
 def _control_limits(cfg: AppConfig) -> dict:
     c = cfg.control
     return {
@@ -153,7 +182,18 @@ def _control_limits(cfg: AppConfig) -> dict:
 
 
 def _apply_config_update(cfg: AppConfig, payload: dict) -> None:
-    for section in ("api", "may", "audio", "ptt", "vision", "gate", "ui", "draw", "control"):
+    for section in (
+        "api",
+        "may",
+        "audio",
+        "ptt",
+        "vision",
+        "gate",
+        "ui",
+        "draw",
+        "control",
+        "memory",
+    ):
         values = payload.get(section)
         if not isinstance(values, dict):
             continue
@@ -298,6 +338,8 @@ def create_app(state: AppState) -> Starlette:
 
     async def get_status(_request: Request) -> JSONResponse:
         control = ensure_control(state)
+        memory = ensure_memory(state)
+        memory_count = len(memory.notes())
         return JSONResponse(
             {
                 "muted": state.session.muted,
@@ -317,8 +359,80 @@ def create_app(state: AppState) -> Starlette:
                 "last_error": state.last_error,
                 "control": control.status(),
                 "control_limits": _control_limits(state.config),
+                "memory_enabled": bool(state.config.memory.enabled),
+                "memory_count": memory_count,
+                "memory_max_notes": int(state.config.memory.max_notes),
             }
         )
+
+    async def get_memory(_request: Request) -> JSONResponse:
+        store = ensure_memory(state)
+        payload = _memory_payload(state, store)
+        payload["ok"] = True
+        return JSONResponse(payload)
+
+    async def post_memory(request: Request) -> JSONResponse:
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        store = ensure_memory(state)
+        text = body.get("text", "")
+        note_id = str(body.get("id", "") or "").strip()
+        kind = body.get("kind") if "kind" in body else None
+        try:
+            if note_id:
+                note = store.update(note_id, text, kind=kind)
+                if note is None:
+                    return JSONResponse(
+                        {"ok": False, "error": "Không tìm thấy ghi nhớ."},
+                        status_code=404,
+                    )
+            else:
+                note = store.add(text, kind=kind or "fact", source="manual")
+        except MemoryRejected as exc:
+            return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+        except OSError:
+            return JSONResponse(
+                {"ok": False, "error": "Không ghi được memory.json."},
+                status_code=500,
+            )
+        return JSONResponse(
+            {"ok": True, "note": note, **_memory_payload(state, store)}
+        )
+
+    async def post_memory_delete(request: Request) -> JSONResponse:
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        store = ensure_memory(state)
+        try:
+            if bool(body.get("all")):
+                removed = store.clear()
+                return JSONResponse(
+                    {"ok": True, "removed": removed, **_memory_payload(state, store)}
+                )
+            note_id = str(body.get("id", "") or "").strip()
+            if not note_id:
+                return JSONResponse(
+                    {"ok": False, "error": "Thiếu id ghi nhớ."}, status_code=400
+                )
+            if not store.delete(note_id):
+                return JSONResponse(
+                    {"ok": False, "error": "Không tìm thấy ghi nhớ."},
+                    status_code=404,
+                )
+        except OSError:
+            return JSONResponse(
+                {"ok": False, "error": "Không ghi được memory.json."},
+                status_code=500,
+            )
+        return JSONResponse({"ok": True, **_memory_payload(state, store)})
 
     async def get_control(_request: Request) -> JSONResponse:
         control = ensure_control(state)
@@ -458,6 +572,9 @@ def create_app(state: AppState) -> Starlette:
         Route("/api/control/permission", post_control_permission, methods=["POST"]),
         Route("/api/control/stop", post_control_stop, methods=["POST"]),
         Route("/api/control/command", post_control_command, methods=["POST"]),
+        Route("/api/memory", get_memory, methods=["GET"]),
+        Route("/api/memory", post_memory, methods=["POST"]),
+        Route("/api/memory/delete", post_memory_delete, methods=["POST"]),
     ]
     app = Starlette(routes=routes)
     app.state.vat = state

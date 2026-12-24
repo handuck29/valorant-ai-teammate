@@ -116,14 +116,22 @@ class ControlConfig:
 
     session_minutes: float = 15.0  # tự tắt sau bao nhiêu phút
     max_steps: int = 8  # tối đa thao tác mỗi lệnh
-    step_delay_ms: int = 250  # nghỉ giữa các thao tác (chế độ kế hoạch chữ)
+    step_delay_ms: int = 100  # nghỉ giữa các thao tác (chế độ kế hoạch chữ)
     screen_feedback: bool = True  # vòng lặp thị giác: chụp màn hình quan sát sau mỗi thao tác
-    settle_ms: int = 500  # chờ giao diện ổn định trước khi chụp lại
+    settle_ms: int = 250  # chờ giao diện ổn định trước khi chụp lại
     allow_files: bool = True  # cho đọc/ghi file văn bản nhỏ trong workspace
     allow_voice: bool = True  # cho phép lệnh điều khiển bằng giọng nói khi quyền đang bật
     block_in_valorant: bool = True  # không gửi phím/chuột khi VALORANT foreground
     agent_url: str = "http://127.0.0.1:8790"  # PC Agent để đồng bộ quyền (rỗng = tắt)
     agent_token_file: str = "agent_token.txt"
+
+
+@dataclass
+class MemoryConfig:
+    """Học hỏi dài hạn: ghi chú cục bộ từ các lần trò chuyện (mặc định TẮT)."""
+
+    enabled: bool = False
+    max_notes: int = 40
 
 
 @dataclass
@@ -137,6 +145,7 @@ class AppConfig:
     ui: UiConfig = field(default_factory=UiConfig)
     draw: DrawConfig = field(default_factory=DrawConfig)
     control: ControlConfig = field(default_factory=ControlConfig)
+    memory: MemoryConfig = field(default_factory=MemoryConfig)
     watchdog: bool = True
 
 
@@ -218,15 +227,19 @@ def normalize_config(cfg: AppConfig) -> AppConfig:
     control = cfg.control
     control.session_minutes = _float_in(control.session_minutes, 1.0, 120.0, 15.0)
     control.max_steps = _int_in(control.max_steps, 1, 15, 8)
-    control.step_delay_ms = _int_in(control.step_delay_ms, 0, 2000, 250)
+    control.step_delay_ms = _int_in(control.step_delay_ms, 0, 2000, 100)
     control.screen_feedback = _flag(control.screen_feedback, True)
-    control.settle_ms = _int_in(control.settle_ms, 0, 3000, 500)
+    control.settle_ms = _int_in(control.settle_ms, 0, 3000, 250)
     control.allow_files = _flag(control.allow_files, True)
     control.allow_voice = _flag(control.allow_voice, True)
     control.block_in_valorant = _flag(control.block_in_valorant, True)
     url = str(control.agent_url or "").strip()[:200]
     control.agent_url = url if url.startswith(("http://", "https://")) else ""
     control.agent_token_file = str(control.agent_token_file or "").strip()[:200]
+
+    memory = cfg.memory
+    memory.enabled = _flag(memory.enabled, False)
+    memory.max_notes = _int_in(memory.max_notes, 5, 100, 40)
     return cfg
 
 
@@ -247,6 +260,7 @@ def load_config(path: Path | None = None) -> AppConfig:
             "ui",
             "draw",
             "control",
+            "memory",
         ):
             values = raw.get(section)
             if isinstance(values, dict):

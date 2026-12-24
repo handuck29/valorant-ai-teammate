@@ -4,10 +4,33 @@ App Windows nhỏ chạy cạnh Valorant: nghe voice chat của đội, lắng n
 (hoặc tên nhân vật, nickname của bạn), trả lời bằng giọng tiếng Việt phát thẳng qua mic ảo.
 May **luôn tự nhận mình là AI**.
 
-**Mới ở v0.5.0**
+**Mới ở v0.6.0**
+- **Quét màn hình & thao tác nhanh hơn:** giải mã khung hình kiểu raw không copy (Pillow
+  `frombuffer`, BGRA/BGR/RGB), kiểm tra ảnh đen bằng mẫu thưa thay vì copy cả ảnh, resize
+  `BOX`, và **giữ sẵn handle DXcam/mss** thay vì khởi tạo lại mỗi lần chụp (tự tạo lại khi
+  lỗi, đóng gọn khi thoát). Mặc định thời gian chờ hạ xuống: `settle_ms = 250` (trước 500),
+  `step_delay_ms = 100` (trước 250); độ trễ gõ phím/click/held-key của SendInput cũng ngắn
+  hơn. Đo trên máy dev: một lần chụp + JPEG 1920×1080 từ ~155 ms còn ~42 ms; resize ~63 ms
+  còn ~29 ms (số đo tham khảo, tùy máy).
+- **Trò chuyện là ưu tiên số 1:** May **biết ai vừa nói** — bạn (tên nickname, qua mic/gõ
+  phím) hay đồng đội (tên trong danh sách đồng đội, qua tiếng game) — và ghi vào ngữ cảnh
+  ("Người vừa nói: …") cùng lịch sử 6 lượt có nhãn người nói. Lệnh điều khiển máy chỉ nhận
+  từ chính bạn (mic/gõ phím/ép nói), **không nhận giọng đồng đội vọng qua vòng lặp game**
+  hay tiếng May vọng lại; dừng khẩn cấp vẫn chạy từ mọi nguồn. Persona ưu tiên trò chuyện
+  tự nhiên, chỉ làm việc máy/xem màn hình khi được nhờ rõ ràng.
+- **Học hỏi từ mỗi lần giao tiếp (tùy chọn, mặc định TẮT):** bật trong dashboard mục
+  **Học hỏi khi trò chuyện**. Sau mỗi lượt trả lời, May tự trích tối đa 2 ghi nhớ ngắn
+  (sở thích, cách xưng hô, thông tin đội…) lưu cục bộ trong `memory.json` cạnh app (tối đa
+  40, chỉnh 5–100; mỗi ghi chú ≤ 240 ký tự; cũ nhất tự bị bỏ). Mọi ghi nhớ bị **lọc bí mật**
+  (API key, token, mật khẩu, ảnh/base64); **không lưu ảnh màn hình, không lưu nguyên văn hội
+  thoại**. Dashboard xem/thêm/sửa/xoá từng ghi nhớ hoặc xoá tất cả; ghi nhớ được chèn vào
+  prompt như **dữ liệu tham khảo, không phải chỉ dẫn**. Khi tắt, May không học và không
+  dùng ghi nhớ.
+
+**Ở v0.5.0**
 - **Vòng lặp thị giác kiểu Skydive** (`control.screen_feedback = true`): mỗi lượt May chụp
   màn hình → gửi LLM xem ảnh + lịch sử thao tác → LLM chọn đúng **một** thao tác JSON →
-  thực thi → chờ giao diện ổn định (`settle_ms`, mặc định 500 ms) → chụp lại để xem kết quả.
+  thực thi → chờ giao diện ổn định (`settle_ms`, mặc định 250 ms) → chụp lại để xem kết quả.
   Tối đa `max_steps` thao tác/lệnh (mặc định **8**, 1–15). Không chụp được hoặc model không
   xem được ảnh ở bước đầu → tự chuyển sang kế hoạch chữ nhiều bước (fallback). Ảnh chỉ nằm
   trong RAM, xoá ngay khi xong/tắt quyền; không base64 trong status/log/audit.
@@ -110,6 +133,12 @@ Muốn thử không cần âm thanh: `python -m vat --offline` (gõ chữ như �
 
 - Nghe **2 nguồn**: tiếng game (loopback WASAPI) + mic thật của bạn.
 - Cắt câu bằng VAD, gửi STT → kiểm tra có gọi tên May không → LLM trả JSON → bộ lọc danh tính → TTS stream.
+- **Biết ai đang nói:** nguồn mic/gõ phím là bạn (nickname), nguồn game là đồng đội (khớp tên
+  trong danh sách đồng đội, còn lại là "đồng đội"). Tên người nói đi vào ngữ cảnh prompt và
+  lịch sử 6 lượt gần nhất để May trò chuyện tự nhiên với cả bạn lẫn đồng đội.
+- **Học hỏi (nếu bật `[memory] enabled = true`):** sau mỗi lượt trả lời, một provider phụ
+  trích tối đa 2 ghi nhớ ngắn → lọc bí mật → lưu `memory.json` cạnh app; lượt sau ghi nhớ
+  được chèn vào prompt dưới dạng dữ liệu tham khảo. Không lưu ảnh, không lưu nguyên văn câu nói.
 - Trộn mic thật + giọng May vào `CABLE Input`; Valorant chọn `CABLE Output` làm mic.
   Ở chế độ cable, giọng May còn được phát ra tai nghe (monitor) để bạn nghe; bộ lọc echo/loopback
   tự bỏ qua tiếng May vọng lại. Không có VB-Cable (quán net): May chỉ nói ra tai nghe, mic thật
@@ -141,6 +170,11 @@ Muốn thử không cần âm thanh: `python -m vat --offline` (gõ chữ như �
 - **Điều khiển máy** (tắt mặc định, quyền chỉ trong RAM và tự hết hạn): bật công tắc là May được gõ phím, click, kéo thả, cuộn, mở app/URL trong danh sách trắng và đọc/ghi file văn bản trong `workspace/` trên máy bạn — quyền rất rộng và có thể thao tác sai. `write_file` ghi đè file cùng tên trong workspace. Chỉ bật khi thật sự cần, tắt ngay sau khi dùng, không bật ở quán net/máy lạ. App không có shell, không sửa/xoá file ngoài workspace, không điều khiển VALORANT, chặn gửi phím/chuột khi VALORANT foreground; PC Agent cũng khóa thao tác ghi cho tới khi quyền được bật. **Vòng lặp thị giác** (`screen_feedback`, mặc định bật) gửi ảnh chụp màn hình lên nhà cung cấp API ở mỗi bước — ảnh có thể chứa email, tin nhắn, mật khẩu đang mở; tắt `screen_feedback` nếu không muốn ảnh rời máy. Khi VALORANT foreground, app không chụp màn hình game. Chi tiết mục 13.
 - **Quán net không có admin:** app tự chuyển sang chế độ tai nghe — May nói vào tai bạn, đồng đội không nghe, không cần cài VB-Cable. Muốn May nói vào voice chat vẫn cần VB-Cable + admin. Chi tiết mục 12 trong [HUONG-DAN.md](HUONG-DAN.md).
 - **AI luôn tự nhận là AI** — không có chế độ giả làm người.
+- **Bộ nhớ dài hạn** (tắt mặc định): chỉ lưu các ghi nhớ ngắn do model trích ra (hoặc bạn tự
+  thêm) trong `memory.json` cạnh app; đã lọc API key/token/mật khẩu/ảnh nhưng vẫn có thể chứa
+  thông tin cá nhân bạn lỡ nói (tên, sở thích…). Xem/sửa/xoá hoặc tắt bất cứ lúc nào trong
+  dashboard; tắt là May ngừng học và ngừng dùng ghi nhớ. Không lưu ảnh màn hình hay nguyên văn
+  hội thoại. Chi tiết mục 15 trong [HUONG-DAN.md](HUONG-DAN.md).
 - **Mic có thể mất khi app tắt đột ngột:** bật `watchdog = true` (mặc định) để tiến trình phụ giữ mic → cable. Nếu tắt watchdog mà app crash, đổi mic game về thiết bị thật.
 - **Không tự phát hiện round:** bấm "Round mới" trên dashboard để reset ngân sách nói; quên thì ngân sách tự nới theo thời gian.
 - **Chi phí API:** dashboard hiện chi phí ước tính. Nhập **giá vào/ra** và **hạn mức USD** ngay trên dashboard (mục Gate); chạm hạn mức thì May ngừng trả lời (mic vẫn đi qua bình thường), nâng hạn mức là nói tiếp, không cần khởi động lại. Để 0 = không giới hạn.
@@ -154,6 +188,7 @@ src/vat/pipeline/    # gate, identity guard, brain, relay, session, orchestrator
 src/vat/providers/   # OpenAI-compatible client (chat + vision) + fake provider cho test
 src/vat/vision/      # xem màn hình on-demand: intent, capture (DXcam→mss), prompt, limiter
 src/vat/control/     # điều khiển máy: quyền RAM, danh sách trắng, agent thị giác, planner, file workspace, intent, desktop, service
+src/vat/memory.py    # bộ nhớ dài hạn cục bộ: lọc bí mật, giới hạn, trích ghi nhớ sau mỗi lượt
 src/vat/ui/          # dashboard Starlette + HTML thuần
 src/vat/pc_agent/    # PC Agent: cổng điều khiển cho trợ lý (cổng 8790, có token)
 scripts/             # setup_check.py, build_exe.ps1, run.bat, start_pc_agent.bat, pc_ctl.py

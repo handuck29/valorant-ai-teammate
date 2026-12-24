@@ -85,7 +85,7 @@ def test_control_config_has_no_enabled_flag():
     assert cfg.control.session_minutes == 15.0
     assert cfg.control.max_steps == 8
     assert cfg.control.screen_feedback is True
-    assert cfg.control.settle_ms == 500
+    assert cfg.control.settle_ms == 250
     assert cfg.control.allow_files is True
     assert cfg.control.allow_voice is True
     assert cfg.control.block_in_valorant is True

@@ -23,7 +23,8 @@ from vat.pipeline.tts import TTSEngine, pick_engines
 from vat.providers.base import Provider, ProviderError
 from vat.providers.openai_compat import OpenAICompatProvider
 from vat.types import Transcript
-from vat.ui.server import AppState, create_app, ensure_control
+from vat.memory import MemoryStore
+from vat.ui.server import AppState, create_app, ensure_control, ensure_memory
 from vat.util import logging as vat_logging
 
 log = logging.getLogger("vat")
@@ -79,7 +80,6 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
     tts = TTSEngine(providers, voice=cfg.api.tts_voice)
     persona = load_persona()
     ai_name = cfg.may.name.capitalize()
-    history: list[tuple[str, str]] = []
 
     def context_provider() -> TurnContext:
         match = state.match
@@ -91,7 +91,6 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
             side=match.get("side", ""),
             score=match.get("score", ""),
             round_no=int(match.get("round_no", 0) or 0),
-            history=list(history[-6:]),
         )
 
     gate = Gate(cfg.may)
@@ -109,6 +108,7 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
         context_provider=context_provider,
         config_provider=lambda: state.config,
         control=ensure_control(state),
+        memory=ensure_memory(state),
     )
 
     loopback = LoopbackCapture(cfg.audio)
@@ -247,8 +247,6 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
         if result.say:
             note("may", result.say)
             speak(result.say)
-            history.append((transcript.text, result.say))
-            del history[:-6]
             usage = getattr(providers, "last_usage", {}) or {}
             cost.add(estimate_cost(usage, cfg.api.price_in_per_1m, cfg.api.price_out_per_1m))
         if result.draw:
@@ -520,6 +518,9 @@ def run_offline(
             ),
             config_provider=lambda: state.config if state is not None else cfg,
             control=control,
+            memory=ensure_memory(state)
+            if state is not None
+            else MemoryStore(paths.app_dir() / "memory.json", max_notes=cfg.memory.max_notes),
         )
     elif control is not None and getattr(orchestrator, "control", None) is None:
         orchestrator.control = control
@@ -819,6 +820,7 @@ def _run_offline_mode(cfg: AppConfig, args) -> int:  # pragma: no cover
         context_provider=context_provider,
         config_provider=lambda: state.config,
         control=control,
+        memory=ensure_memory(state),
     )
     from vat.draw.overlay import OverlayController
 

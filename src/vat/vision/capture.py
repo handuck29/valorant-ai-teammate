@@ -7,7 +7,9 @@
 
 from __future__ import annotations
 
+import atexit
 import io
+import threading
 import time
 from dataclasses import dataclass
 from typing import Callable, Mapping
@@ -19,6 +21,22 @@ MIN_WIDTH = 320
 MAX_WIDTH = 3840
 MIN_QUALITY = 30
 MAX_QUALITY = 95
+BLANK_SAMPLE_STEP = 8
+
+_BLACK_FRAME_MESSAGE = (
+    "Ảnh chụp toàn màu đen/không có nội dung — game có thể đang Fullscreen "
+    "độc quyền hoặc GPU chưa sẵn sàng; hãy để Windowed Fullscreen/Borderless."
+)
+
+# Raw layouts Pillow can decode directly without an intermediate RGB copy.
+# (channels, Pillow raw-mode). RGBA is deliberately absent: Pillow's "RGBX"
+# raw-mode does not drop alpha the same way `_to_rgb` does, and RGBA frames
+# are not on the hot path.
+_FAST_RAW_MODES: dict[str, tuple[int, str]] = {
+    "bgra": (4, "BGRX"),
+    "bgr": (3, "BGR"),
+    "rgb": (3, "RGB"),
+}
 
 
 class CaptureError(RuntimeError):
@@ -81,12 +99,59 @@ def _to_rgb(raw: RawFrame) -> np.ndarray:
     return np.ascontiguousarray(rgb)
 
 
+def _fast_raw_buffer(raw: RawFrame) -> tuple[np.ndarray, str] | None:
+    """Return (contiguous uint8 pixels, Pillow raw-mode) for a zero-copy decode.
+
+    Validation errors match `_to_rgb` exactly. Returns None when the frame needs
+    the generic path (grayscale, RGBA, unusual channel counts/shapes).
+    """
+    data = np.asarray(raw.pixels)
+    if data.dtype != np.uint8:
+        raise CaptureUnavailable(f"Ảnh chụp có kiểu dữ liệu lạ: {data.dtype}.")
+    color = (raw.color or "").strip().lower()
+    if data.ndim != 3:
+        return None
+    spec = _FAST_RAW_MODES.get(color)
+    if spec is None:
+        return None
+    channels, rawmode = spec
+    if int(data.shape[2]) != channels:
+        return None
+    height, width = int(data.shape[0]), int(data.shape[1])
+    if height < MIN_DIMENSION or width < MIN_DIMENSION:
+        raise CaptureUnavailable(f"Ảnh chụp quá nhỏ ({width}x{height}).")
+    if not data.flags["C_CONTIGUOUS"]:
+        data = np.ascontiguousarray(data)
+    return data, rawmode
+
+
+def _prepare_frame(raw: RawFrame, image_module) -> tuple[object, np.ndarray]:
+    """Build a PIL image plus an RGB view (for the blank check) from a raw frame."""
+    fast = _fast_raw_buffer(raw)
+    if fast is not None:
+        data, rawmode = fast
+        height, width = int(data.shape[0]), int(data.shape[1])
+        if rawmode in ("BGRX", "BGR"):
+            rgb_view = data[..., 2::-1]
+        else:
+            rgb_view = data[..., :3]
+        image = image_module.frombuffer(
+            "RGB", (width, height), data, "raw", rawmode, 0, 1
+        )
+        return image, rgb_view
+    rgb = _to_rgb(raw)
+    return image_module.fromarray(rgb), rgb
+
+
 def _looks_blank(rgb: np.ndarray) -> bool:
     """True for an all-black or single-colour frame (exclusive fullscreen/GPU issue)."""
+    # Check a subsample: a full 1920x1080 float pass costs ~50 ms, while 1/64 of
+    # the pixels still catches a black/uniform desktop reliably.
+    sample = rgb[::BLANK_SAMPLE_STEP, ::BLANK_SAMPLE_STEP]
     lum = (
-        rgb[..., 0].astype(np.float32) * 0.299
-        + rgb[..., 1].astype(np.float32) * 0.587
-        + rgb[..., 2].astype(np.float32) * 0.114
+        sample[..., 0].astype(np.float32) * 0.299
+        + sample[..., 1].astype(np.float32) * 0.587
+        + sample[..., 2].astype(np.float32) * 0.114
     )
     mean = float(lum.mean())
     std = float(lum.std())
@@ -104,20 +169,22 @@ def encode_screen_frame(
             "Thiếu Pillow để xử lý ảnh màn hình. Cài: pip install pillow"
         ) from exc
 
-    rgb = _to_rgb(raw)
-    if _looks_blank(rgb):
-        raise BlackFrameError(
-            "Ảnh chụp toàn màu đen/không có nội dung — game có thể đang Fullscreen "
-            "độc quyền hoặc GPU chưa sẵn sàng; hãy để Windowed Fullscreen/Borderless."
-        )
+    try:
+        image, rgb_view = _prepare_frame(raw, Image)
+    except CaptureError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise CaptureUnavailable(f"Không xử lý được ảnh màn hình: {exc}") from exc
+    if _looks_blank(rgb_view):
+        raise BlackFrameError(_BLACK_FRAME_MESSAGE)
 
     try:
         width_limit = max(MIN_WIDTH, min(MAX_WIDTH, int(max_width or 1280)))
         q = max(MIN_QUALITY, min(MAX_QUALITY, int(quality or 80)))
-        image = Image.fromarray(rgb)
         if image.width > width_limit:
             new_height = max(1, round(image.height * width_limit / image.width))
-            resampling = getattr(getattr(Image, "Resampling", Image), "LANCZOS")
+            # BOX is ~2x faster than LANCZOS and plenty for vision models.
+            resampling = getattr(getattr(Image, "Resampling", Image), "BOX")
             image = image.resize((width_limit, new_height), resampling)
         buf = io.BytesIO()
         image.save(buf, format="JPEG", quality=q)
@@ -133,7 +200,66 @@ def encode_screen_frame(
         raise CaptureUnavailable(f"Không xử lý được ảnh màn hình: {exc}") from exc
 
 
+# Persistent capture handles. Creating a DXGI duplication or mss context costs
+# tens of milliseconds per call; keeping one handle alive makes repeated scans
+# (and the agent screen loop) much faster. A failed grab drops the handle so
+# the next call re-creates it.
+_handle_lock = threading.Lock()
+_dxcam_camera = None
+_mss_session = None
+_handles_atexit = False
+
+
+def _ensure_atexit() -> None:
+    global _handles_atexit
+    if _handles_atexit:
+        return
+    _handles_atexit = True
+    atexit.register(_close_capture_handles)
+
+
+def _close_capture_handles() -> None:
+    """Release the persistent DXcam/mss handles (safe to call repeatedly)."""
+    global _dxcam_camera, _mss_session
+    with _handle_lock:
+        camera, _dxcam_camera = _dxcam_camera, None
+        session, _mss_session = _mss_session, None
+    if camera is not None:
+        try:
+            camera.release()
+        except Exception:  # noqa: BLE001 - best effort cleanup
+            pass
+    if session is not None:
+        try:
+            session.close()
+        except Exception:  # noqa: BLE001 - best effort cleanup
+            pass
+
+
+def _drop_dxcam_camera() -> None:
+    global _dxcam_camera
+    with _handle_lock:
+        camera, _dxcam_camera = _dxcam_camera, None
+    if camera is not None:
+        try:
+            camera.release()
+        except Exception:  # noqa: BLE001 - best effort cleanup
+            pass
+
+
+def _drop_mss_session() -> None:
+    global _mss_session
+    with _handle_lock:
+        session, _mss_session = _mss_session, None
+    if session is not None:
+        try:
+            session.close()
+        except Exception:  # noqa: BLE001 - best effort cleanup
+            pass
+
+
 def _grab_dxcam() -> RawFrame:
+    global _dxcam_camera
     try:
         import dxcam
     except ModuleNotFoundError as exc:
@@ -141,30 +267,42 @@ def _grab_dxcam() -> RawFrame:
     except Exception as exc:  # noqa: BLE001 - DXGI init can fail on headless/VM
         raise CaptureUnavailable(f"DXcam không khởi tạo được: {exc}") from exc
 
-    camera = None
+    _ensure_atexit()
     try:
-        # BGRA + numpy processor: no OpenCV needed (wheel includes Cython kernels).
-        camera = dxcam.create(output_color="BGRA", processor_backend="numpy")
-        frame = camera.grab()
-        tries = 0
-        while frame is None and tries < 8:
-            time.sleep(0.02)
-            frame = camera.grab()
-            tries += 1
-    except Exception as exc:  # noqa: BLE001
-        raise CaptureUnavailable(f"DXcam không chụp được: {exc}") from exc
-    finally:
-        if camera is not None:
+        with _handle_lock:
+            if _dxcam_camera is None:
+                # BGRA + numpy processor: no OpenCV needed (wheel includes Cython kernels).
+                _dxcam_camera = dxcam.create(
+                    output_color="BGRA", processor_backend="numpy"
+                )
+            camera = _dxcam_camera
             try:
-                camera.release()
-            except Exception:  # noqa: BLE001 - best effort cleanup
-                pass
+                frame = camera.grab()
+                tries = 0
+                while frame is None and tries < 8:
+                    time.sleep(0.02)
+                    frame = camera.grab()
+                    tries += 1
+            except Exception as exc:  # noqa: BLE001
+                raise CaptureUnavailable(f"DXcam không chụp được: {exc}") from exc
+    except CaptureUnavailable:
+        _drop_dxcam_camera()
+        raise
+    except Exception as exc:  # noqa: BLE001 - create() failed
+        raise CaptureUnavailable(f"DXcam không khởi tạo được: {exc}") from exc
+
     if frame is None:
         raise CaptureUnavailable("DXcam không trả về khung hình nào.")
-    return RawFrame(pixels=np.asarray(frame), color="bgra", backend="dxcam")
+    pixels = np.asarray(frame)
+    if not pixels.flags["OWNDATA"]:
+        # Zero-copy view: copy before releasing the handle lock so a later grab
+        # cannot overwrite pixels we are still encoding.
+        pixels = np.array(pixels, copy=True, order="C")
+    return RawFrame(pixels=pixels, color="bgra", backend="dxcam")
 
 
 def _grab_mss() -> RawFrame:
+    global _mss_session
     try:
         import mss
     except ModuleNotFoundError as exc:
@@ -172,13 +310,18 @@ def _grab_mss() -> RawFrame:
     except Exception as exc:  # noqa: BLE001
         raise CaptureUnavailable(f"mss không khởi tạo được: {exc}") from exc
 
+    _ensure_atexit()
     try:
-        with mss.mss() as sct:
-            monitors = sct.monitors
+        with _handle_lock:
+            if _mss_session is None:
+                _mss_session = mss.MSS()
+            session = _mss_session
+            monitors = session.monitors
             monitor = monitors[1] if len(monitors) > 1 else monitors[0]
-            shot = sct.grab(monitor)
+            shot = session.grab(monitor)
             pixels = np.asarray(shot)
     except Exception as exc:  # noqa: BLE001 - headless Linux/Windows session 0
+        _drop_mss_session()
         raise CaptureUnavailable(f"mss không chụp được màn hình: {exc}") from exc
     # mss returns BGRA bytes; color order handled by _to_rgb.
     return RawFrame(pixels=pixels, color="bgra", backend="mss")

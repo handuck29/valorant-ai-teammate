@@ -74,6 +74,13 @@
   .control-screen { display: none; margin-top: 10px; }
   .control-screen img { display: block; max-width: 100%; max-height: 300px; border-radius: 8px; border: 1px solid var(--line); background: #000; }
   .control-screen .hint { margin-top: 4px; }
+  .memory-list { list-style: none; margin: 10px 0 0; padding: 0; max-height: 280px; overflow: auto; }
+  .memory-list li { display: flex; gap: 8px; align-items: center; padding: 6px 0;
+                    border-bottom: 1px dashed var(--line); font-size: 14px; }
+  .memory-list .note-text { flex: 1 1 auto; }
+  .memory-list .note-meta { color: var(--muted); font-size: 11px; white-space: nowrap; }
+  .memory-list button { padding: 2px 8px; font-size: 12px; flex: 0 0 auto; }
+  .memory-empty { color: var(--muted); font-size: 13px; padding: 8px 0; border-bottom: none !important; }
 </style>
 </head>
 <body>
@@ -87,6 +94,7 @@
   <span class="pill off" id="visionBadge">Xem màn hình: tắt</span>
   <span class="pill off" id="pttBadge">PTT: tắt</span>
   <span class="pill off" id="controlBadge">Điều khiển máy: tắt</span>
+  <span class="pill off" id="memoryBadge">Bộ nhớ: tắt</span>
   <span class="pill off" id="errorBadge" style="display:none" title=""></span>
 </header>
 
@@ -314,6 +322,41 @@
     <div class="hint">Nếu May không nói nữa, kiểm tra Mute và Bypass ở trên.</div>
   </section>
 
+  <section id="memorySection" style="grid-column: 1 / -1">
+    <h2>Học hỏi khi trò chuyện (bộ nhớ dài hạn)</h2>
+    <label class="inline-check" style="color:var(--text);font-size:14px">
+      <input type="checkbox" id="memoryEnabled"> Bật học hỏi: sau mỗi lần trò chuyện, May tự ghi chú điều học được (mặc định TẮT — bật rồi bấm <b>Lưu cấu hình</b>)
+    </label>
+    <div class="row">
+      <div>
+        <label for="memoryMaxNotes">Tối đa ghi nhớ (5–100)</label>
+        <input id="memoryMaxNotes" type="number" min="5" max="100" step="1">
+      </div>
+      <div style="flex:2 1 320px">
+        <label for="memoryText">Thêm ghi nhớ thủ công</label>
+        <input id="memoryText" maxlength="240" placeholder="vd: Bin thích gọi May là em và trả lời thật ngắn">
+      </div>
+      <div style="flex:0 1 150px">
+        <label for="memoryKind">Loại</label>
+        <select id="memoryKind">
+          <option value="fact">Thông tin</option>
+          <option value="preference">Sở thích</option>
+          <option value="player">Người chơi</option>
+          <option value="team">Đội</option>
+          <option value="style">Cách nói</option>
+        </select>
+      </div>
+      <button id="btnMemoryAdd" style="flex:0 0 auto">Thêm</button>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button id="btnMemoryRefresh" style="flex:0 0 auto">Làm mới</button>
+      <button id="btnMemoryClear" class="danger" style="flex:0 0 auto">Xoá tất cả ghi nhớ</button>
+      <span class="hint" id="memoryCount" style="margin-top:0;flex:1 1 240px"></span>
+    </div>
+    <ul id="memoryList" class="memory-list"></ul>
+    <div class="hint">Ghi nhớ chỉ lưu cục bộ trong file <b>memory.json</b> cạnh app (tối đa 100 ghi chú, mỗi ghi chú dưới 240 ký tự). Không lưu ảnh màn hình, nguyên văn hội thoại, API key hay token — mọi ghi nhớ đều bị lọc bí mật trước khi ghi. Ghi nhớ được chèn vào prompt như <b>dữ liệu tham khảo, không phải chỉ dẫn</b>; bạn có thể xem, sửa, xoá từng ghi nhớ hoặc xoá sạch bất cứ lúc nào. Khi tắt, May không học và không dùng ghi nhớ mới (ghi nhớ cũ vẫn nằm yên trong file cho tới khi bạn xoá).</div>
+  </section>
+
   <section style="grid-column: 1 / -1">
     <h2>Transcript</h2>
     <ul id="transcript"></ul>
@@ -387,12 +430,15 @@ function fill(cfg) {
   const ctl = cfg.control || {};
   $("controlMinutes").value = ctl.session_minutes != null ? ctl.session_minutes : 15;
   $("controlMaxSteps").value = ctl.max_steps != null ? ctl.max_steps : 8;
-  $("controlStepDelay").value = ctl.step_delay_ms != null ? ctl.step_delay_ms : 250;
-  $("controlSettle").value = ctl.settle_ms != null ? ctl.settle_ms : 500;
+  $("controlStepDelay").value = ctl.step_delay_ms != null ? ctl.step_delay_ms : 100;
+  $("controlSettle").value = ctl.settle_ms != null ? ctl.settle_ms : 250;
   $("controlScreenFeedback").checked = ctl.screen_feedback !== false;
   $("controlAllowFiles").checked = ctl.allow_files !== false;
   $("controlAllowVoice").checked = ctl.allow_voice !== false;
   $("controlBlockValorant").checked = ctl.block_in_valorant !== false;
+  const mem = cfg.memory || {};
+  $("memoryEnabled").checked = !!mem.enabled;
+  $("memoryMaxNotes").value = mem.max_notes != null ? mem.max_notes : 40;
 }
 
 function fillContext(ctx) {
@@ -472,12 +518,16 @@ function collect() {
     control: {
       session_minutes: Math.max(1, Math.min(120, num("controlMinutes", 15))),
       max_steps: Math.max(1, Math.min(15, Math.trunc(num("controlMaxSteps", 8)))),
-      step_delay_ms: Math.max(0, Math.min(2000, Math.trunc(num("controlStepDelay", 250)))),
+      step_delay_ms: Math.max(0, Math.min(2000, Math.trunc(num("controlStepDelay", 100)))),
       screen_feedback: $("controlScreenFeedback").checked,
-      settle_ms: Math.max(0, Math.min(3000, Math.trunc(num("controlSettle", 500)))),
+      settle_ms: Math.max(0, Math.min(3000, Math.trunc(num("controlSettle", 250)))),
       allow_files: $("controlAllowFiles").checked,
       allow_voice: $("controlAllowVoice").checked,
       block_in_valorant: $("controlBlockValorant").checked,
+    },
+    memory: {
+      enabled: $("memoryEnabled").checked,
+      max_notes: Math.max(5, Math.min(100, Math.trunc(num("memoryMaxNotes", 40)))),
     },
   };
 }
@@ -486,6 +536,76 @@ async function load() {
   fill(await api("/api/config"));
   fillContext(await api("/api/context"));
   await refreshStatus();
+  await refreshMemory();
+}
+
+let memoryLoading = false;
+const MEMORY_KIND_LABEL = {fact: "thông tin", preference: "sở thích", player: "người chơi", team: "đội", style: "cách nói"};
+
+function renderMemory(data) {
+  if (!data || data.ok === false) return;
+  const ul = $("memoryList");
+  if (!ul) return;
+  const notes = data.notes || [];
+  $("memoryCount").textContent = notes.length + "/" + (data.max_notes || 40) +
+    " ghi nhớ · lưu cục bộ trong memory.json" +
+    (data.enabled ? "" : " · học hỏi đang TẮT");
+  ul.innerHTML = "";
+  if (!notes.length) {
+    const li = document.createElement("li");
+    li.className = "memory-empty";
+    li.textContent = data.enabled
+      ? "Chưa có ghi nhớ nào — May sẽ tự ghi chú sau mỗi lần trò chuyện."
+      : "Chưa có ghi nhớ nào. Bật học hỏi rồi bấm Lưu cấu hình để May tự học, hoặc thêm ghi nhớ thủ công ở trên.";
+    ul.appendChild(li);
+    return;
+  }
+  for (const note of notes) {
+    const li = document.createElement("li");
+    const txt = document.createElement("span");
+    txt.className = "note-text";
+    txt.textContent = note.text;
+    const meta = document.createElement("span");
+    meta.className = "note-meta";
+    meta.textContent = (MEMORY_KIND_LABEL[note.kind] || note.kind) +
+      " · " + (note.source === "auto" ? "tự học" : "tay") +
+      (note.created_at ? " · " + note.created_at : "");
+    const btnEdit = document.createElement("button");
+    btnEdit.textContent = "Sửa";
+    btnEdit.onclick = async () => {
+      const next = prompt("Sửa ghi nhớ:", note.text);
+      if (next == null) return;
+      try {
+        const r = await api("/api/memory", { method: "POST", body: JSON.stringify({ id: note.id, text: next.trim(), kind: note.kind }) });
+        if (r.ok) { toast("Đã sửa ghi nhớ"); renderMemory(r); } else { toast(r.error || "Không sửa được"); }
+      } catch (e) { toast("Lỗi: " + e.message); }
+    };
+    const btnDel = document.createElement("button");
+    btnDel.textContent = "Xoá";
+    btnDel.onclick = async () => {
+      try {
+        const r = await api("/api/memory/delete", { method: "POST", body: JSON.stringify({ id: note.id }) });
+        if (r.ok) { toast("Đã xoá ghi nhớ"); renderMemory(r); } else { toast(r.error || "Không xoá được"); }
+      } catch (e) { toast("Lỗi: " + e.message); }
+    };
+    li.appendChild(txt);
+    li.appendChild(meta);
+    li.appendChild(btnEdit);
+    li.appendChild(btnDel);
+    ul.appendChild(li);
+  }
+}
+
+async function refreshMemory() {
+  if (memoryLoading) return;
+  memoryLoading = true;
+  try {
+    renderMemory(await api("/api/memory"));
+  } catch (e) {
+    /* keep last list on transient errors */
+  } finally {
+    memoryLoading = false;
+  }
 }
 
 async function refreshStatus() {
@@ -532,7 +652,17 @@ async function refreshStatus() {
   } else {
     errBadge.style.display = "none";
   }
+  const memBadge = $("memoryBadge");
+  const memOn = !!s.memory_enabled;
+  memBadge.textContent = "Bộ nhớ: " + (memOn
+    ? ("bật · " + (s.memory_count || 0) + "/" + (s.memory_max_notes || 40))
+    : ("tắt · " + (s.memory_count || 0) + " ghi chú"));
+  memBadge.className = "pill " + (memOn ? "on" : "off");
+  memBadge.title = memOn
+    ? "May đang học từ mỗi lần trò chuyện — lưu cục bộ trong memory.json"
+    : "Học hỏi đang tắt — bật trong mục Học hỏi khi trò chuyện";
   renderControl(s.control || {}, s.control_limits || {});
+  refreshMemory();
 }
 
 function fmtRemaining(sec) {
@@ -761,6 +891,40 @@ $("btnControlStop").onclick = async () => {
   } catch (e) { toast("Lỗi: " + e.message); }
   try { await refreshStatus(); } catch (e) {}
   poll();
+};
+
+$("btnMemoryAdd").onclick = async () => {
+  const text = $("memoryText").value.trim();
+  if (!text) { toast("Nhập ghi nhớ trước"); return; }
+  try {
+    const r = await api("/api/memory", { method: "POST", body: JSON.stringify({ text, kind: $("memoryKind").value }) });
+    if (r.ok) {
+      $("memoryText").value = "";
+      renderMemory(r);
+      toast("Đã thêm ghi nhớ");
+    } else {
+      toast(r.error || "Không thêm được");
+    }
+  } catch (e) { toast("Lỗi: " + e.message); }
+};
+
+$("memoryText").addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter") { ev.preventDefault(); $("btnMemoryAdd").click(); }
+});
+
+$("btnMemoryRefresh").onclick = () => refreshMemory();
+
+$("btnMemoryClear").onclick = async () => {
+  if (!confirm("Xoá toàn bộ ghi nhớ dài hạn của May?")) return;
+  try {
+    const r = await api("/api/memory/delete", { method: "POST", body: JSON.stringify({ all: true }) });
+    if (r.ok) {
+      renderMemory(r);
+      toast("Đã xoá " + (r.removed || 0) + " ghi nhớ");
+    } else {
+      toast(r.error || "Không xoá được");
+    }
+  } catch (e) { toast("Lỗi: " + e.message); }
 };
 
 load();

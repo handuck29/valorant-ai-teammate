@@ -303,3 +303,31 @@ def test_voice_stop_duplicate_across_sources_is_dropped():
     second = orch.handle(Transcript(text="May ơi dừng khẩn cấp", source="loopback"))
     assert second.decision == "duplicate" and second.say is None
     assert svc.status()["enabled"] is False
+
+
+def test_teammate_voice_via_loopback_cannot_drive_machine_control():
+    orch, svc, backend, plan_provider, says, _cfg = _orch(
+        permission=True, reply="Dạ em nghe."
+    )
+    r = orch.handle(Transcript(text="May ơi mở notepad", source="loopback"))
+    assert r.decision == "speak" and r.say == "Dạ em nghe."
+    assert backend.actions == [] and plan_provider.calls == [] and says == []
+    assert svc.status()["job"] is None
+    assert svc.status()["enabled"] is True
+
+
+def test_player_typed_or_forced_control_still_works():
+    orch, svc, backend, _plan_provider, says, _cfg = _orch(permission=True)
+    r = orch.handle(Transcript(text="May ơi mở notepad", source="forced"))
+    assert r.decision == "control" and r.reason == "started"
+    st = _wait_not_busy(svc)
+    assert st["job"]["status"] == "done" and st["job"]["source"] == "voice"
+    assert backend.actions == [("open_app", "notepad")]
+    assert says == ["Đã mở notepad."]
+
+
+def test_loopback_emergency_stop_still_works():
+    orch, svc, backend, _plan_provider, _says, _cfg = _orch(permission=True)
+    r = orch.handle(Transcript(text="May ơi dừng khẩn cấp", source="loopback"))
+    assert r.decision == "control" and r.reason == "stop"
+    assert svc.status()["enabled"] is False and backend.released >= 1

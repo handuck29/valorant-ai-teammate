@@ -677,9 +677,9 @@ class ControlService:
     ) -> str:
         """Visual observe → act → observe loop. Returns "fallback" or "handled"."""
         try:
-            settle_ms = int(getattr(cfg.control, "settle_ms", 500) or 0)
+            settle_ms = int(getattr(cfg.control, "settle_ms", 250) or 0)
         except (TypeError, ValueError):
-            settle_ms = 500
+            settle_ms = 250
         settle_s = max(0, min(3000, settle_ms)) / 1000.0
         history: list[dict[str, Any]] = []
         for step_index in range(max_steps):
@@ -845,7 +845,7 @@ class ControlService:
             self._finish_job(job, "done", cap_words(plan.say or "", 15))
             return
 
-        delay_s = max(0, int(getattr(cfg.control, "step_delay_ms", 250) or 0)) / 1000.0
+        delay_s = max(0, int(getattr(cfg.control, "step_delay_ms", 100) or 0)) / 1000.0
         for index, raw_action in enumerate(plan.actions):
             if stop_event.is_set():
                 self._finish_job(job, "stopped", "Đã dừng điều khiển máy.")

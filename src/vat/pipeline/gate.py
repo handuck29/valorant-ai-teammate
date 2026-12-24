@@ -63,12 +63,18 @@ class Gate:
         self._agent_tokens: list[str] = []
         self._nickname_tokens: list[str] = []
         self._teammate_tokens: list[list[str]] = []
+        self._teammate_entries: list[tuple[str, list[str]]] = []
         self._refresh()
 
     def _refresh(self) -> None:
         self._agent_tokens = tokens(self.may.agent)
         self._nickname_tokens = tokens(self.may.nickname)
-        self._teammate_tokens = [t for t in (tokens(n) for n in self.may.teammates) if t]
+        self._teammate_entries = []
+        for name in self.may.teammates:
+            name_tokens = tokens(name)
+            if name_tokens:
+                self._teammate_entries.append((str(name).strip(), name_tokens))
+        self._teammate_tokens = [t for _, t in self._teammate_entries]
 
     def set_context(
         self,
@@ -84,6 +90,14 @@ class Gate:
         if teammates is not None:
             self.may.teammates = list(teammates)
         self._refresh()
+
+    def teammate_in(self, text: str) -> str | None:
+        """Return which configured teammate name appears in an utterance."""
+        words = tokens(text)
+        for name, mate_tokens in self._teammate_entries:
+            if _matches_name(words, mate_tokens):
+                return name
+        return None
 
     def check(self, text: str) -> GateResult:
         words = tokens(text)

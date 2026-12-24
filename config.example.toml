@@ -63,14 +63,20 @@ y = -1                            # -1 = gần mép trên
 # trong dashboard và tự tắt sau session_minutes phút.
 session_minutes = 15.0            # 1..120 phút
 max_steps = 8                     # tối đa thao tác mỗi lệnh (1..15)
-step_delay_ms = 250               # nghỉ giữa các thao tác ở chế độ kế hoạch chữ (0..2000)
+step_delay_ms = 100               # nghỉ giữa các thao tác ở chế độ kế hoạch chữ (0..2000)
 screen_feedback = true            # vòng lặp thị giác: chụp màn hình xem lại sau mỗi thao tác
-settle_ms = 500                   # chờ giao diện ổn định trước khi chụp lại (0..3000)
+settle_ms = 250                   # chờ giao diện ổn định trước khi chụp lại (0..3000)
 allow_files = true                # cho đọc/ghi file văn bản nhỏ trong workspace cạnh app
 allow_voice = true                # cho lệnh điều khiển bằng giọng nói khi quyền đang bật
 block_in_valorant = true          # chặn phím/chuột khi VALORANT đang foreground
 agent_url = "http://127.0.0.1:8790"  # PC Agent nhận đồng bộ quyền (rỗng = không đồng bộ)
 agent_token_file = "agent_token.txt"
+
+[memory]
+# Học hỏi dài hạn từ trò chuyện: ghi chú ngắn lưu cục bộ trong memory.json cạnh app.
+# KHÔNG lưu ảnh, nguyên văn hội thoại, API key hay token. Mặc định TẮT (opt-in).
+enabled = false                   # bật trong dashboard hoặc đây; tắt = không học, không dùng ghi nhớ
+max_notes = 40                    # tối đa ghi nhớ giữ lại (5..100), cũ nhất tự bị bỏ
 
 [ui]
 host = "127.0.0.1"

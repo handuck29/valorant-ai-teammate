@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Callable
 
 from vat.config import AppConfig
 from vat.control.intent import detect_control_intent
+from vat.memory import MemoryStore, clone_learning_provider, learn_from_exchange
 from vat.pipeline.brain import (
     TurnContext,
     build_messages,
@@ -66,6 +68,8 @@ class Orchestrator:
         capture: Callable[..., object] | None = None,
         vision_limiter: VisionLimiter | None = None,
         control: "ControlService | None" = None,
+        memory: MemoryStore | None = None,
+        memory_background: bool = True,
     ) -> None:
         self.gate = gate
         self.session = session
@@ -82,6 +86,10 @@ class Orchestrator:
         self._capture = capture
         self.vision_limiter = vision_limiter or VisionLimiter()
         self.control = control
+        self.memory = memory
+        self.memory_background = memory_background
+        self._history: list[tuple[str, str]] = []
+        self._memory_lock = threading.Lock()
 
     def _clear_usage(self) -> None:
         """A canned reply must not be billed with the previous turn's tokens."""
@@ -90,6 +98,65 @@ class Orchestrator:
                 self.provider.last_usage = {}
             except Exception:  # noqa: BLE001 - usage is advisory only
                 pass
+
+    def _resolve_speaker(self, transcript: Transcript) -> str:
+        """Who just spoke: the player (mic/typing) or a teammate via game audio."""
+        source = (transcript.source or "loopback").strip().lower()
+        if source in ("mic", "typed", "forced"):
+            return (self.gate.may.nickname or "").strip() or "bạn"
+        return self.gate.teammate_in(transcript.text) or "đồng đội"
+
+    def _remember_turn(self, heard: str, say: str, speaker: str) -> None:
+        if not say:
+            return
+        label = f"{speaker}: {heard}" if speaker else heard
+        self._history.append((label, say))
+        del self._history[:-6]
+
+    def _schedule_learning(self, ctx: TurnContext, heard: str, say: str) -> None:
+        if not say or self.memory is None:
+            return
+        cfg = self.config_provider()
+        if not getattr(cfg.memory, "enabled", False):
+            return
+        mem = self.memory
+        try:
+            mem.set_max_notes(cfg.memory.max_notes)
+        except Exception:  # noqa: BLE001 - memory must never break a turn
+            pass
+        speaker = ctx.speaker or ""
+
+        def learn(release_lock: bool = False) -> None:
+            try:
+                provider = clone_learning_provider(self.provider, cfg)
+                learn_from_exchange(
+                    provider,
+                    mem,
+                    heard=heard,
+                    say=say,
+                    speaker=speaker,
+                    ai_name=self.ai_name,
+                )
+            except Exception as exc:  # noqa: BLE001 - best effort
+                log.debug("Học ghi nhớ lỗi: %s", exc)
+            finally:
+                if release_lock:
+                    self._memory_lock.release()
+
+        if self.memory_background:
+            if not self._memory_lock.acquire(blocking=False):
+                return
+            try:
+                threading.Thread(
+                    target=learn,
+                    kwargs={"release_lock": True},
+                    name="vat-memory",
+                    daemon=True,
+                ).start()
+            except Exception:  # noqa: BLE001 - thread failure is not fatal
+                self._memory_lock.release()
+            return
+        learn()
 
     def handle(self, transcript: Transcript) -> TurnResult:
         heard = transcript.text
@@ -120,10 +187,23 @@ class Orchestrator:
         if decision is not Decision.SPEAK:
             return TurnResult(None, decision.value, heard, gate_result.reason)
 
+        base_ctx = self.context_provider()
+        cfg = self.config_provider()
+        memory_notes = ""
+        if self.memory is not None and getattr(cfg.memory, "enabled", False):
+            try:
+                self.memory.set_max_notes(cfg.memory.max_notes)
+                memory_notes = self.memory.prompt_text()
+            except Exception:  # noqa: BLE001 - memory must never break a turn
+                memory_notes = ""
+        history = list(self._history) if self._history else list(base_ctx.history)
         ctx = replace(
-            self.context_provider(),
+            base_ctx,
             heard=heard,
+            speaker=self._resolve_speaker(transcript),
             is_identity_question=is_identity_question(heard),
+            history=history,
+            memory_notes=memory_notes or base_ctx.memory_notes,
         )
 
         # An explicit "nói với đội ..." is unambiguous, even when the content
@@ -132,7 +212,12 @@ class Orchestrator:
         if relay is not None:
             return self._handle_relay(relay, ctx, heard, now)
 
-        if self.control is not None:
+        # Conversation-first: lệnh điều khiển máy chỉ nhận từ chính người chơi
+        # (mic/gõ phím/ép nói), không nhận từ tiếng đồng đội vọng qua vòng lặp
+        # game (loopback) — tránh đồng đội hoặc tiếng May vọng lại tự điều khiển
+        # máy. Dừng khẩn cấp ở trên vẫn chạy từ mọi nguồn.
+        source = (transcript.source or "").strip().lower()
+        if self.control is not None and source != "loopback":
             control_reply = self.control.handle_voice(heard, gate=self.gate)
             if control_reply is not None:
                 if control_reply.say:
@@ -162,6 +247,8 @@ class Orchestrator:
             return TurnResult(None, "suppressed", heard, reply.reason)
 
         self.session.note_spoken(now)
+        self._remember_turn(heard, reply.say, ctx.speaker or "")
+        self._schedule_learning(ctx, heard, reply.say)
         return TurnResult(reply.say, "speak", heard, reply.reason, reply.draw)
 
     def _handle_vision(
@@ -247,6 +334,8 @@ class Orchestrator:
             return TurnResult(None, "suppressed", heard, reply.reason)
 
         self.session.note_spoken(now)
+        self._remember_turn(heard, reply.say, ctx.speaker or "")
+        self._schedule_learning(ctx, heard, reply.say)
         reason = f"{intent.kind}:{reply.reason}" if reply.reason else intent.kind
         return TurnResult(reply.say, "vision", heard, reason)
 
@@ -273,6 +362,8 @@ class Orchestrator:
             return TurnResult(None, "suppressed", heard, reply.reason or "empty")
 
         self.session.note_spoken(now)
+        self._remember_turn(heard, reply.say, ctx.speaker or "")
+        self._schedule_learning(ctx, heard, reply.say)
         reason = f"relay:{reply.reason}" if reply.reason else "relay"
         return TurnResult(reply.say, "speak", heard, reason)
 

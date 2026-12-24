@@ -378,7 +378,7 @@ class WindowsDesktopBackend(DesktopBackend):
             self._down_keys.add(vk)
             self._send_vk(vk, up=False)
             try:
-                time.sleep(0.01)
+                time.sleep(0.005)
             finally:
                 self._send_vk(vk, up=True)
                 self._down_keys.discard(vk)
@@ -456,7 +456,7 @@ class WindowsDesktopBackend(DesktopBackend):
                 with self._lock:
                     self._send_unicode(unit, up=False)
                     self._send_unicode(unit, up=True)
-            time.sleep(0.001)
+            time.sleep(0.0005)
         return f"Đã gõ {len(text)} ký tự"
 
     def press_keys(self, keys: str) -> str:
@@ -474,7 +474,7 @@ class WindowsDesktopBackend(DesktopBackend):
                     if name not in MODIFIER_KEYS:
                         self._send_vk(vk, up=False)
                         self._down_keys.add(vk)
-                        time.sleep(0.01)
+                        time.sleep(0.005)
                         self._send_vk(vk, up=True)
                         self._down_keys.discard(vk)
             finally:
@@ -499,12 +499,12 @@ class WindowsDesktopBackend(DesktopBackend):
                 self._mouse_event(down)
                 self._down_buttons.add(button)
                 try:
-                    time.sleep(0.02)
+                    time.sleep(0.01)
                 finally:
                     self._mouse_event(up)
                     self._down_buttons.discard(button)
                 if i + 1 < clicks:
-                    time.sleep(0.08)
+                    time.sleep(0.05)
         return f"Đã click {button} tại ({x},{y})"
 
     def move(self, x: int, y: int) -> str:
@@ -539,7 +539,7 @@ class WindowsDesktopBackend(DesktopBackend):
             self._mouse_event(self.MOUSEEVENTF_LEFTDOWN)
             self._down_buttons.add("left")
             try:
-                time.sleep(0.02)
+                time.sleep(0.005)
                 for i in range(1, steps + 1):
                     x = int(round(x1 + (x2 - x1) * i / steps))
                     y = int(round(y1 + (y2 - y1) * i / steps))
