@@ -95,6 +95,8 @@ def _edge_speak(text: str, voice: str) -> Iterator[bytes]:
                 audio.extend(event["data"])
         return bytes(audio)
 
+    from vat.proc import hidden_process_kwargs
+
     mp3 = asyncio.run(_synthesize())
     if not mp3:
         return
@@ -106,6 +108,7 @@ def _edge_speak(text: str, voice: str) -> Iterator[bytes]:
         input=mp3,
         stdout=subprocess.PIPE,
         check=False,
+        **hidden_process_kwargs(),
     )
     if proc.stdout:
         yield proc.stdout

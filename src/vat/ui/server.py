@@ -54,6 +54,10 @@ class AppState:
     control_provider_getter: Callable[[], object] | None = None
     control_audit_path: Path | None = None
     say_sink: Callable[[str], None] | None = None
+    # Auto-setup (config/persona/WebView2/VB-Cable) shown in the dashboard.
+    setup_job: dict | None = None
+    setup_auto: bool = False
+    first_run: bool = False
 
     def note_error(self, message: str, *, source: str = "") -> None:
         """Show a failure on the dashboard instead of only in the log file."""
@@ -78,6 +82,9 @@ def _config_to_public(cfg: AppConfig) -> dict:
     key_set = bool(data["api"].get("api_key"))
     data["api"]["api_key"] = ""
     data["api"]["api_key_set"] = key_set
+    token_set = bool(data["ui"].get("token"))
+    data["ui"]["token"] = ""
+    data["ui"]["token_set"] = token_set
     return data
 
 
@@ -434,6 +441,37 @@ def create_app(state: AppState) -> Starlette:
             )
         return JSONResponse({"ok": True, **_memory_payload(state, store)})
 
+    async def get_setup_status(_request: Request) -> JSONResponse:
+        from vat import bootstrap
+
+        return JSONResponse(bootstrap.collect_setup_status(state))
+
+    async def post_setup_install(request: Request) -> JSONResponse:
+        from vat import bootstrap
+
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        item = str(body.get("item", "auto") or "auto").strip().lower()
+        if item not in ("", "auto", "all", *bootstrap.STEP_LABELS):
+            return JSONResponse(
+                {"ok": False, "error": f"Mục cài đặt không hợp lệ: {item!r}"},
+                status_code=400,
+            )
+        started, message = bootstrap.start_setup_install(state, item or "auto")
+        payload = bootstrap.collect_setup_status(state)
+        payload["ok"] = started
+        payload["message"] = message
+        if not started and "Đang cài đặt" in message:
+            return JSONResponse(payload, status_code=409)
+        if not started:
+            payload["error"] = message
+            return JSONResponse(payload, status_code=400)
+        return JSONResponse(payload)
+
     async def get_control(_request: Request) -> JSONResponse:
         control = ensure_control(state)
         return JSONResponse(
@@ -567,6 +605,8 @@ def create_app(state: AppState) -> Starlette:
         Route("/api/transcript", get_transcript, methods=["GET"]),
         Route("/api/status", get_status, methods=["GET"]),
         Route("/api/check", post_check, methods=["POST"]),
+        Route("/api/setup/status", get_setup_status, methods=["GET"]),
+        Route("/api/setup/install", post_setup_install, methods=["POST"]),
         Route("/api/control", get_control, methods=["GET"]),
         Route("/api/control/screen", get_control_screen, methods=["GET"]),
         Route("/api/control/permission", post_control_permission, methods=["POST"]),

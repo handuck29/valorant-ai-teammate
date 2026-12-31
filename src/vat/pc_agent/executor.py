@@ -54,6 +54,8 @@ def run_command(
     if env_extra:
         env.update(env_extra)
 
+    from vat.proc import hidden_process_kwargs
+
     started = time.monotonic()
     try:
         proc = subprocess.run(
@@ -65,6 +67,7 @@ def run_command(
             errors="replace",
             timeout=clamp_timeout(timeout_s),
             env=env,
+            **hidden_process_kwargs(),
         )
         return CommandResult(
             argv=args,
@@ -133,6 +136,8 @@ class ProcessManager:
             if env_extra:
                 env.update(env_extra)
 
+            from vat.proc import hidden_process_kwargs
+
             proc = subprocess.Popen(
                 args,
                 cwd=str(self.root),
@@ -143,6 +148,7 @@ class ProcessManager:
                 errors="replace",
                 bufsize=1,
                 env=env,
+                **hidden_process_kwargs(),
             )
             managed = ManagedProcess(
                 name=name, argv=args, proc=proc, started_at=time.monotonic()

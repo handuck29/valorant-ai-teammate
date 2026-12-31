@@ -30,12 +30,17 @@ jobs:
         shell: pwsh
         run: |
           $pyi = @(
-            "--noconfirm", "--onefile",
+            "--noconfirm", "--onefile", "--windowed",
             "--name", "MayValorant",
+            "--icon", "assets/may.ico",
             "--paths", "src",
             "--add-data", "src/vat/ui/static;vat/ui/static",
+            "--add-data", "assets/may.ico;assets",
             "--collect-submodules", "uvicorn",
             "--collect-submodules", "vat",
+            "--collect-all", "webview",
+            "--collect-all", "clr_loader",
+            "--collect-all", "pythonnet",
             "--collect-all", "pyaudiowpatch",
             "--collect-all", "sounddevice",
             "--collect-all", "soxr",
@@ -56,6 +61,9 @@ jobs:
           # --help must exit 0 without touching audio or the network.
           & .\dist\MayValorant.exe --help | Out-Host
           if ($LASTEXITCODE -ne 0) { throw "exe --help failed: $LASTEXITCODE" }
+          # Verifies the desktop window stack (pywebview + WebView2 bridge + bundled assets).
+          & .\dist\MayValorant.exe --check-desktop | Out-Host
+          if ($LASTEXITCODE -ne 0) { throw "exe --check-desktop failed: $LASTEXITCODE" }
           # Verifies Tkinter/Tcl/Tk and the overlay window are really bundled.
           & .\dist\MayValorant.exe --check-overlay | Out-Host
           if ($LASTEXITCODE -ne 0) { throw "exe --check-overlay failed: $LASTEXITCODE" }

@@ -418,14 +418,20 @@ class WindowsDesktopBackend(DesktopBackend):
             found = shutil.which(command)
             if found:
                 try:
-                    subprocess.Popen([found], close_fds=True)
+                    from vat.proc import hidden_process_kwargs
+
+                    subprocess.Popen([found], close_fds=True, **hidden_process_kwargs())
                     return f"Đã mở {app}"
                 except OSError as exc:
                     last_error = exc
         for path in _known_app_paths(app):
             if path.exists():
                 try:
-                    subprocess.Popen([str(path)], close_fds=True)
+                    from vat.proc import hidden_process_kwargs
+
+                    subprocess.Popen(
+                        [str(path)], close_fds=True, **hidden_process_kwargs()
+                    )
                     return f"Đã mở {app}"
                 except OSError as exc:
                     last_error = exc

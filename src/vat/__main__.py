@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import http.client
 import logging
+import os
+import socket
 import sys
 import threading
 import time
+import traceback
 from pathlib import Path
 
 from vat.audio.devices import DeviceError
@@ -466,8 +470,10 @@ def _spawn_watchdog(cfg: AppConfig, *, cable_device: str = ""):
     resolved_cable = cable_device or cfg.audio.cable_device
     if resolved_cable:
         argv += ["--cable", resolved_cable]
+    from vat.proc import hidden_process_kwargs
+
     try:
-        return subprocess.Popen(argv)
+        return subprocess.Popen(argv, **hidden_process_kwargs())
     except Exception as exc:  # noqa: BLE001 - watchdog is best effort
         print(f"Không bật được watchdog: {exc}", file=sys.stderr)
         return None
@@ -647,6 +653,267 @@ def _run_check_ptt() -> int:
     return 0 if foreground else 2
 
 
+def _auto_setup_enabled(no_auto_setup: bool) -> bool:
+    if no_auto_setup:
+        return False
+    env = os.environ.get("MAY_NO_AUTO_SETUP", "").strip().lower()
+    return env not in ("1", "true", "yes", "on")
+
+
+def _prepare_user_files(config_path: Path | None, *, auto_setup: bool) -> bool:
+    """Lần chạy đầu: tạo config.toml + persona.md. Trả True nếu vừa tạo."""
+    if not auto_setup:
+        return False
+    try:
+        from vat import bootstrap
+
+        result = bootstrap.ensure_user_files(config_path)
+        return bool(result.get("first_run"))
+    except Exception:  # noqa: BLE001 - không chặn app vì không ghi được file
+        log.exception("Không tạo được config.toml/persona.md mặc định")
+        return False
+
+
+def _ensure_lan_token(cfg: AppConfig, config_path: Path | None) -> None:
+    if not (cfg.ui.allow_lan and not cfg.ui.token):
+        return
+    import secrets
+
+    cfg.ui.token = secrets.token_urlsafe(16)
+    try:
+        from vat.config import save_config
+
+        save_config(cfg, config_path)
+    except Exception:  # noqa: BLE001 - token vẫn dùng được trong phiên này
+        log.exception("Không lưu được token LAN vào config.toml")
+
+
+def _port_is_free(host: str, port: int) -> bool:
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.bind((host, int(port)))
+        return True
+    except OSError:
+        return False
+
+
+def _choose_ui_port(host: str, preferred: int) -> int:
+    """Dùng cổng cấu hình nếu rảnh, không thì chọn cổng trống để app vẫn mở."""
+    if preferred and 1 <= int(preferred) <= 65535 and _port_is_free(host, int(preferred)):
+        return int(preferred)
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind((host, 0))
+        return int(sock.getsockname()[1])
+
+
+def _wait_for_server(port: int, timeout_s: float = 10.0) -> bool:
+    deadline = time.monotonic() + max(0.1, timeout_s)
+    while time.monotonic() < deadline:
+        conn = None
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", int(port), timeout=0.4)
+            conn.request("GET", "/api/status")
+            resp = conn.getresponse()
+            resp.read()
+            if resp.status == 200:
+                return True
+        except (OSError, http.client.HTTPException):
+            pass
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:  # noqa: BLE001
+                    pass
+        time.sleep(0.08)
+    return False
+
+
+def _start_dashboard(state: AppState, cfg: AppConfig) -> tuple[str, int]:
+    """Bật server nội bộ 127.0.0.1 (hoặc LAN nếu bật allow_lan). Trả (url, port)."""
+    import uvicorn
+
+    host = "0.0.0.0" if cfg.ui.allow_lan else "127.0.0.1"
+    port = _choose_ui_port(host, int(cfg.ui.port))
+    if port != int(cfg.ui.port):
+        print(f"Cổng {cfg.ui.port} đang bận — dashboard dùng cổng {port}.")
+    app = create_app(state)
+
+    def serve() -> None:
+        uvicorn.run(app, host=host, port=port, log_level="warning")
+
+    threading.Thread(target=serve, name="may-ui", daemon=True).start()
+    base = f"http://127.0.0.1:{port}/"
+    if not _wait_for_server(port):
+        print("Không khởi động được dashboard nội bộ.", file=sys.stderr)
+    return base, port
+
+
+def _open_url_for_user(base_url: str, cfg: AppConfig) -> str:
+    """URL dashboard; kèm token LAN trong #fragment để cửa sổ/trình duyệt tự đăng nhập."""
+    if cfg.ui.allow_lan and cfg.ui.token:
+        return f"{base_url}#token={cfg.ui.token}"
+    return base_url
+
+
+def _run_check_desktop() -> int:
+    """Smoke test cho cửa sổ ứng dụng: pywebview + WebView2 + thư mục dữ liệu."""
+    from vat import desktop
+
+    windows = desktop.is_windows()
+    print(f"Hệ điều hành: {'Windows' if windows else sys.platform}")
+    mod = desktop.webview_module()
+    if mod is None:
+        print(
+            "pywebview: thiếu — bản .exe đã kèm sẵn; chạy mã nguồn thì cài "
+            'pip install -e ".[windows]".',
+            file=sys.stderr,
+        )
+        return 2
+    print(f"pywebview: OK ({getattr(mod, '__version__', '?')})")
+    if windows:
+        from vat import bootstrap
+
+        try:
+            ver = bootstrap.webview2_version()
+        except Exception:  # noqa: BLE001
+            ver = ""
+        print(
+            "WebView2 Runtime: "
+            + (ver if ver else "chưa có — app sẽ tự tải/cài khi mở cửa sổ")
+        )
+    storage = desktop.storage_path()
+    print("Thư mục dữ liệu cửa sổ: " + (storage or "(không ghi được — dùng mặc định)"))
+    return 0
+
+
+def _run_audio_main(cfg: AppConfig, state: AppState, stop: threading.Event) -> int:
+    """Chạy vòng lặp âm thanh ở thread chính (chế độ trình duyệt / không UI)."""
+    try:
+        _run_audio(cfg, state, stop)
+    except DeviceError as exc:
+        print(f"Lỗi thiết bị âm thanh: {exc}", file=sys.stderr)
+        print(
+            "Gợi ý: chạy 'python -m vat --check' để kiểm tra, hoặc thêm --offline để gõ chữ.",
+            file=sys.stderr,
+        )
+        return 2
+    except ProviderError as exc:
+        print(f"Lỗi API: {exc}", file=sys.stderr)
+        return 3
+    finally:
+        stop.set()
+        if state.control is not None:
+            state.control.shutdown()
+    return 0
+
+
+def _run_audio_background(cfg: AppConfig, state: AppState, stop: threading.Event) -> None:
+    """Chạy audio trong thread nền khi cửa sổ app giữ thread chính; lỗi hiện lên UI."""
+    try:
+        _run_audio(cfg, state, stop)
+    except DeviceError as exc:
+        message = (
+            f"Lỗi thiết bị âm thanh: {exc} "
+            "Kiểm tra micro/VB-Cable trong mục Thiết lập, hoặc đổi output_mode sang speakers."
+        )
+        state.note_error(message, source="audio")
+        print(message, file=sys.stderr)
+    except ProviderError as exc:
+        message = f"Lỗi API: {exc} Kiểm tra Base URL/API key trong dashboard."
+        state.note_error(message, source="provider")
+        print(message, file=sys.stderr)
+    except Exception as exc:  # noqa: BLE001 - cửa sổ phải sống để hiện lỗi
+        message = f"Lỗi vòng lặp âm thanh: {exc}"
+        state.note_error(message, source="audio")
+        log.exception("Vòng lặp âm thanh dừng bất ngờ")
+    finally:
+        stop.set()
+
+
+def _run_browser_fallback(
+    cfg: AppConfig, state: AppState, url: str, stop: threading.Event
+) -> int:
+    from vat import desktop
+
+    print(f"Dashboard: {url.split('#', 1)[0]}")
+    if not desktop.open_in_browser(url):
+        message = (
+            "Không mở được cửa sổ ứng dụng lẫn trình duyệt. "
+            "Cài Microsoft Edge WebView2 Runtime rồi chạy lại May."
+        )
+        print(message, file=sys.stderr)
+        state.note_error(message, source="desktop")
+        return 4
+    return _run_audio_main(cfg, state, stop)
+
+
+def _run_desktop_app(
+    cfg: AppConfig,
+    state: AppState,
+    base_url: str,
+    stop: threading.Event,
+    *,
+    auto_setup: bool = True,
+) -> int:
+    """Mở cửa sổ app gốc; nếu không được thì lùi về trình duyệt, không bao giờ chết im."""
+    from vat import desktop
+
+    url = _open_url_for_user(base_url, cfg)
+    if not desktop.webview_available():
+        return _run_browser_fallback(cfg, state, url, stop)
+
+    try:
+        if auto_setup:
+            ready, detail = desktop.prepare_window(platform=sys.platform)
+        else:
+            ready, detail = desktop.prepare_window(
+                platform=sys.platform,
+                installer=lambda: (False, "Tự cài đặt đang tắt (--no-auto-setup)."),
+            )
+    except Exception as exc:  # noqa: BLE001
+        ready, detail = False, str(exc)
+    if not ready:
+        print(f"Không chuẩn bị được WebView2: {detail}", file=sys.stderr)
+
+    if not ready:
+        return _run_browser_fallback(cfg, state, url, stop)
+
+    audio_thread: list[threading.Thread] = []
+
+    def on_start() -> None:
+        worker = threading.Thread(
+            target=_run_audio_background,
+            args=(cfg, state, stop),
+            name="may-audio",
+            daemon=True,
+        )
+        worker.start()
+        audio_thread.append(worker)
+
+    print(f"Dashboard: {base_url}")
+    opened = desktop.app_window(
+        url,
+        on_start=on_start,
+        storage=desktop.storage_path(),
+    )
+    if not opened:
+        stop.set()
+        return _run_browser_fallback(cfg, state, url, stop)
+
+    # Cửa sổ đã đóng: dừng audio/control và thoát.
+    stop.set()
+    if state.control is not None:
+        try:
+            state.control.shutdown()
+        except Exception:  # noqa: BLE001
+            pass
+    for worker in audio_thread:
+        worker.join(timeout=2.0)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ensure_utf8_console()
     argv = list(sys.argv[1:] if argv is None else argv)
@@ -664,6 +931,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--check", action="store_true", help="chỉ kiểm tra thiết bị/API rồi thoát")
     parser.add_argument("--no-ui", action="store_true", help="không mở dashboard")
     parser.add_argument("--offline", action="store_true", help="chế độ gõ chữ, không cần âm thanh")
+    parser.add_argument(
+        "--browser",
+        action="store_true",
+        help="mở dashboard bằng trình duyệt thay vì cửa sổ ứng dụng",
+    )
+    parser.add_argument(
+        "--no-auto-setup",
+        action="store_true",
+        help="không tự tạo config/persona hay tự cài WebView2/VB-Cable khi thiếu",
+    )
+    parser.add_argument(
+        "--check-desktop",
+        action="store_true",
+        help="kiểm tra cửa sổ ứng dụng (pywebview/WebView2) rồi thoát",
+    )
     parser.add_argument(
         "--check-overlay",
         action="store_true",
@@ -687,6 +969,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.check_ptt:
         return _run_check_ptt()
 
+    if args.check_desktop:
+        return _run_check_desktop()
+
     if args.check_overlay:
         from vat.draw.model import Line
         from vat.draw.overlay import TkOverlay
@@ -703,9 +988,19 @@ def main(argv: list[str] | None = None) -> int:
         print("Overlay OK — Tkinter và cửa sổ trong suốt hoạt động.")
         return 0
 
-    cfg = load_config(Path(args.config) if args.config else None)
+    config_path = Path(args.config) if args.config else None
+    auto_setup = _auto_setup_enabled(args.no_auto_setup)
+    # --check chỉ kiểm tra, không tự tạo config/persona/token.
+    first_run = (
+        False
+        if args.check
+        else _prepare_user_files(config_path, auto_setup=auto_setup)
+    )
+    cfg = load_config(config_path)
     log_path = paths.logs_path(f"session-{time.strftime('%Y%m%d')}.jsonl")
     vat_logging.setup("INFO", path=log_path)
+    if not args.check:
+        _ensure_lan_token(cfg, config_path)
 
     if args.check:
         from vat.setup_check import main as check_main
@@ -713,56 +1008,50 @@ def main(argv: list[str] | None = None) -> int:
         return check_main(["--config", args.config] if args.config else [])
 
     if args.offline:
-        return _run_offline_mode(cfg, args)
+        return _run_offline_mode(cfg, args, first_run=first_run, auto_setup=auto_setup)
 
     state = AppState(
         config=cfg,
         session=Session(cfg.gate),
         gate=Gate(cfg.may),
-        config_path=Path(args.config) if args.config else None,
+        config_path=config_path,
         cost=CostMeter(budget_usd=cfg.api.budget_usd),
         provider_factory=lambda c: build_provider(c).check(),
         control_audit_path=paths.logs_path("control.jsonl"),
+        first_run=bool(first_run),
+        setup_auto=bool(first_run and auto_setup),
     )
     ensure_control(state)
 
     stop = threading.Event()
     ui_thread = None
+    base_url = ""
     if not args.no_ui:
-        import uvicorn
-
-        app = create_app(state)
-        host = "0.0.0.0" if cfg.ui.allow_lan else "127.0.0.1"
-        if cfg.ui.allow_lan and not cfg.ui.token:
-            import secrets
-
-            cfg.ui.token = secrets.token_urlsafe(16)
+        base_url, _port = _start_dashboard(state, cfg)
+        if cfg.ui.allow_lan and cfg.ui.token:
             print(f"Token LAN: {cfg.ui.token}")
-
-        def serve() -> None:
-            uvicorn.run(app, host=host, port=cfg.ui.port, log_level="warning")
-
-        ui_thread = threading.Thread(target=serve, daemon=True)
-        ui_thread.start()
-        print(f"Dashboard: http://127.0.0.1:{cfg.ui.port}")
+        print(f"Dashboard: {base_url}")
 
     try:
-        _run_audio(cfg, state, stop)
-    except DeviceError as exc:
-        print(f"Lỗi thiết bị âm thanh: {exc}", file=sys.stderr)
-        print("Gợi ý: chạy 'python -m vat --check' để kiểm tra, hoặc thêm --offline để gõ chữ.", file=sys.stderr)
-        return 2
-    except ProviderError as exc:
-        print(f"Lỗi API: {exc}", file=sys.stderr)
-        return 3
+        if not args.no_ui and not args.browser:
+            return _run_desktop_app(cfg, state, base_url, stop, auto_setup=auto_setup)
+        if not args.no_ui and base_url:
+            from vat import desktop
+
+            desktop.open_in_browser(_open_url_for_user(base_url, cfg))
+        return _run_audio_main(cfg, state, stop)
     finally:
         stop.set()
         if state.control is not None:
-            state.control.shutdown()
-    return 0
+            try:
+                state.control.shutdown()
+            except Exception:  # noqa: BLE001
+                pass
 
 
-def _run_offline_mode(cfg: AppConfig, args) -> int:  # pragma: no cover
+def _run_offline_mode(
+    cfg: AppConfig, args, *, first_run: bool = False, auto_setup: bool = False
+) -> int:  # pragma: no cover
     """Start dashboard + keyboard loop."""
     import threading as _t
 
@@ -774,19 +1063,16 @@ def _run_offline_mode(cfg: AppConfig, args) -> int:  # pragma: no cover
         cost=CostMeter(budget_usd=cfg.api.budget_usd),
         provider_factory=lambda c: build_provider(c).check(),
         control_audit_path=paths.logs_path("control.jsonl"),
+        first_run=bool(first_run),
+        setup_auto=bool(first_run and auto_setup),
     )
     control = ensure_control(state)
     stop = _t.Event()
     if not args.no_ui:
-        import uvicorn
-
-        app = create_app(state)
-        host = "0.0.0.0" if cfg.ui.allow_lan else "127.0.0.1"
-        _t.Thread(
-            target=lambda: uvicorn.run(app, host=host, port=cfg.ui.port, log_level="warning"),
-            daemon=True,
-        ).start()
-        print(f"Dashboard: http://127.0.0.1:{cfg.ui.port}")
+        base_url, _port = _start_dashboard(state, cfg)
+        if cfg.ui.allow_lan and cfg.ui.token:
+            print(f"Token LAN: {cfg.ui.token}")
+        print(f"Dashboard: {base_url}")
     providers = build_provider(cfg)
     status = providers.check()
     ai_name = cfg.may.name.capitalize()
@@ -842,5 +1128,33 @@ def _run_offline_mode(cfg: AppConfig, args) -> int:  # pragma: no cover
     return 0
 
 
+def _entry() -> int:
+    """Entrypoint cho bản .exe không console: cấp stdio, bắt lỗi khởi động, ghi crash.log."""
+    from vat import console
+
+    try:
+        console.ensure_runtime_stdio()
+    except Exception:  # noqa: BLE001 - tiếp tục cả khi không cấp được stdio
+        pass
+    try:
+        return main()
+    except SystemExit:
+        raise
+    except BaseException:  # noqa: BLE001 - bản windowed không có console để thấy traceback
+        detail = traceback.format_exc()
+        crash_path = console.write_crash_log(detail)
+        message = (
+            "May gặp lỗi khi khởi động và phải đóng.\n\n"
+            f"Chi tiết đã ghi vào: {crash_path or 'logs/crash.log'}\n"
+            "Hãy gửi file đó khi báo lỗi."
+        )
+        try:
+            print(detail, file=sys.stderr)
+        except Exception:  # noqa: BLE001
+            pass
+        console.native_message("May — lỗi khởi động", message, 0x10)
+        return 1
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(_entry())

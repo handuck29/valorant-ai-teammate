@@ -7,13 +7,19 @@ chỉ trả lời khi bạn gọi tên, và **luôn tự nhận mình là AI**.
 
 ## 1. Cài trước (5 phút)
 
+May bản v0.7.0 **tự cài** những thứ còn thiếu ở lần chạy đầu: WebView2 Runtime (cửa sổ app)
+và VB-Audio Virtual Cable (mic ảo). Bạn chỉ cần mạng và bấm **Yes** khi Windows hỏi quyền Admin (UAC).
+Nếu muốn cài tay trước (hoặc máy quán net không có quyền Admin):
+
 1. **VB-Audio Virtual Cable** — miễn phí, tạo "mic ảo" cho May nói:
    https://vb-audio.com/Cable/ → tải về → giải nén → chuột phải `VBCABLE_Setup_x64.exe`
    → **Run as administrator** → **Install Driver** → **khởi động lại máy**.
+   (Không cài được? Xem **mục 12** — May vẫn chạy ở chế độ tai nghe.)
 2. Tải `MayValorant.exe` ở mục **Releases** của repo.
 3. Tạo một thư mục riêng, ví dụ `D:\May`, rồi **chép file exe vào đó**.
    > Đừng chạy exe từ trong file ZIP hay thư mục Downloads. May sẽ tạo
-   > `config.toml`, `persona.md` và `logs\` **ngay cạnh file exe**.
+   > `config.toml`, `persona.md` và `logs\` **ngay cạnh file exe**, và lối tắt Desktop/Start Menu.
+   > Tắt tự cài đặt: thêm cờ `--no-auto-setup` hoặc đặt biến môi trường `MAY_NO_AUTO_SETUP=1`.
 
 ## 2. Chỉnh âm thanh trong Windows (1 lần)
 
@@ -33,9 +39,13 @@ chỉ trả lời khi bạn gọi tên, và **luôn tự nhận mình là AI**.
 
 ## 3. Chạy May
 
-1. Nhấp đúp `MayValorant.exe`. Một cửa sổ đen hiện ra, giữ nguyên nó.
-2. Mở trình duyệt: **http://127.0.0.1:8787**
-3. Trong dashboard, điền:
+1. Nhấp đúp `MayValorant.exe`. Một **cửa sổ ứng dụng May — Valorant** hiện ra (không còn cửa sổ CMD đen,
+   không cần mở trình duyệt). Nếu thiếu WebView2 và không cài được, app tự mở bằng trình duyệt mặc định.
+2. Lần chạy đầu, May tự tạo `config.toml` + `persona.md` và tự cài những mục còn thiếu. Mở mục
+   **Thiết lập** trong sidebar để xem tiến độ từng mục (WebView2, VB-Cable, micro, giọng đọc,
+   API key, lối tắt); mục nào thiếu có nút cài lại. `GET /api/setup/status` chỉ đọc — chỉ nút bấm
+   hoặc lần chạy đầu mới gọi `POST /api/setup/install`.
+3. Trong cửa sổ ứng dụng (dashboard), điền:
    - **Base URL**: ví dụ `https://api.openai.com/v1`, `https://api.groq.com/openai/v1`,
      `https://openrouter.ai/api/v1`… (bất kỳ API tương thích OpenAI)
    - **API key**: dán key của bạn
@@ -82,7 +92,9 @@ Từ giờ chỉ cần gọi **"ê May …"** trong voice chat.
 
 | Hiện tượng | Xử lý |
 |---|---|
-| "Không tìm thấy VB-Audio Virtual Cable" | Chưa cài VB-Cable. Để `Tự động`/`Chỉ tai nghe` vẫn chạy được; muốn nói vào voice chat thì cài VB-Cable |
+| Không thấy cửa sổ app, chỉ mở trình duyệt | Máy thiếu WebView2 Runtime hoặc cài bị huỷ UAC. Mở mục **Thiết lập** → bấm cài **WebView2 Runtime**, hoặc chạy `MayValorant.exe --check-desktop` để kiểm tra |
+| App đóng ngay khi mở | Xem `logs\crash.log` cạnh exe (hộp thoại lỗi cũng chỉ đường dẫn này) rồi gửi file đó khi báo lỗi |
+| "Không tìm thấy VB-Audio Virtual Cable" | Chưa cài VB-Cable. Vào **Thiết lập** → cài **VB-Audio Virtual Cable** (bấm Yes khi UAC hỏi), hoặc để `Tự động`/`Chỉ tai nghe` vẫn chạy được; muốn nói vào voice chat thì cài VB-Cable |
 | Chế độ tai nghe: đồng đội không nghe May | Đúng thiết kế — quán net không có VB-Cable. May nói vào tai bạn, bạn nhắc lại; hoặc cài VB-Cable (cần admin) |
 | "Chưa có API key" | Nhập key trong dashboard → **Lưu cấu hình** |
 | "Mất CABLE Input — mic hiện không tới đồng đội" | VB-Cable bị treo: tắt May, khởi động lại máy, chạy lại |
@@ -428,12 +440,18 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\activate
 pip install -e ".[windows,dev]"   # windows đã gồm Pillow, mss, dxcam cho xem màn hình
 python -m vat --check            # kiểm tra thiết bị + API + module xem màn hình/PTT
+python -m vat --check-desktop    # kiểm tra cửa sổ app (pywebview/WebView2) rồi thoát
 python -m vat --check-screen     # chụp thử 1 ảnh màn hình (không gọi API, không lưu file)
 python -m vat --check-ptt        # kiểm tra cửa sổ foreground cho auto-PTT
-python -m vat                    # chạy thật
+python -m vat                    # chạy thật trong cửa sổ ứng dụng
+python -m vat --browser          # mở dashboard bằng trình duyệt thay vì cửa sổ app
+python -m vat --no-auto-setup    # không tự tạo file, không tự cài WebView2/VB-Cable
 python -m vat --offline          # gõ chữ, không cần âm thanh
 pytest -q
 ```
+
+Chạy từ mã nguồn còn có thể dùng `python -m vat --offline` (không cần âm thanh) hoặc
+`python -m vat --browser` nếu môi trường không có pywebview.
 
 Chỉ cần phần xem màn hình mà không muốn cài đồ âm thanh Windows: `pip install -e ".[vision,dev]"`.
 

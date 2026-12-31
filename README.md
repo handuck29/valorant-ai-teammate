@@ -4,7 +4,24 @@ App Windows nhỏ chạy cạnh Valorant: nghe voice chat của đội, lắng n
 (hoặc tên nhân vật, nickname của bạn), trả lời bằng giọng tiếng Việt phát thẳng qua mic ảo.
 May **luôn tự nhận mình là AI**.
 
-**Mới ở v0.6.0**
+**Mới ở v0.7.0 — một cửa sổ app duy nhất, tự thiết lập**
+- **Cửa sổ ứng dụng gốc (pywebview + WebView2):** không mở trình duyệt, không cần mở
+  `localhost`; bấm `MayValorant.exe` là hiện một cửa sổ app duy nhất. Server nội bộ vẫn chỉ
+  nghe `127.0.0.1`. Nếu máy thiếu WebView2/pywebview, app tự lùi về trình duyệt để không chết.
+- **Không hiện cửa sổ CMD:** bản `.exe` build ở chế độ `--windowed`; watchdog, ffmpeg,
+  PowerShell và PC Agent chạy ẩn (`CREATE_NO_WINDOW`). Lỗi khởi động ghi `logs\crash.log`
+  và hiện hộp thoại báo lỗi. Cờ `--check-desktop` kiểm tra nhanh cửa sổ app.
+- **Tự thiết lập khi chạy lần đầu:** tự tạo `config.toml` + `persona.md`; tự kiểm tra/tải/cài
+  WebView2 Runtime và VB-Audio Virtual Cable còn thiếu từ nguồn chính thức (có thể hỏi quyền
+  Admin/UAC); tạo lối tắt Desktop + Start Menu. Dashboard có trang **Thiết lập** xem từng mục
+  và cài lại từng mục. Tắt bằng `--no-auto-setup` hoặc biến môi trường `MAY_NO_AUTO_SETUP=1`.
+  `GET /api/setup/status` chỉ đọc; cài đặt chỉ bắt đầu khi người dùng/bảng điều khiển gọi
+  `POST /api/setup/install`.
+- **Giao diện làm lại:** sidebar điều hướng, thanh trạng thái, thẻ gọn, toast, trang Thiết lập
+  tự động và cửa sổ dark hiện đại. Token LAN truyền qua `#token=` tới cửa sổ/trình duyệt rồi
+  lưu vào localStorage (API `/api/config` không trả token ra nữa).
+
+**Ở v0.6.0**
 - **Quét màn hình & thao tác nhanh hơn:** giải mã khung hình kiểu raw không copy (Pillow
   `frombuffer`, BGRA/BGR/RGB), kiểm tra ảnh đen bằng mẫu thưa thay vì copy cả ảnh, resize
   `BOX`, và **giữ sẵn handle DXcam/mss** thay vì khởi tạo lại mỗi lần chụp (tự tạo lại khi
@@ -90,7 +107,8 @@ May **luôn tự nhận mình là AI**.
 
 - Windows 10/11, Valorant trên PC.
 - Python 3.11+ (khuyến nghị 3.12).
-- [VB-Audio Virtual Cable](https://vb-audio.com/Cable/) (miễn phí) — tạo mic ảo cho May nói.
+- [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) — để mở cửa sổ app (bản `.exe` tự tải/cài nếu thiếu).
+- [VB-Audio Virtual Cable](https://vb-audio.com/Cable/) (miễn phí) — tạo mic ảo cho May nói (bản `.exe` tự tải/cài nếu thiếu; không có vẫn chạy ở chế độ tai nghe/quán net).
 - Một API tương thích OpenAI (OpenAI, OpenRouter, Groq, proxy nội bộ…): chỉ cần **Base URL + API key**.
 
 ## Tải bản .exe (nhanh nhất, không cần cài Python)
@@ -119,7 +137,10 @@ pip install -e ".[windows]"
    python -m vat
    ```
    Hoặc dùng `scripts\run.bat`.
-3. Mở dashboard **http://127.0.0.1:8787** — nhập Base URL, API key, chọn model, bấm **Kiểm tra kết nối** rồi **Lưu cấu hình**.
+3. Cửa sổ ứng dụng **May — Valorant** tự mở (không cần trình duyệt). Lần đầu chạy, May tự tạo
+   `config.toml`/`persona.md` và tự cài WebView2/VB-Cable còn thiếu (có thể hỏi quyền Admin/UAC).
+   Trong cửa sổ, nhập Base URL, API key, chọn model, bấm **Kiểm tra kết nối** rồi **Lưu cấu hình**.
+   Muốn mở bằng trình duyệt: `python -m vat --browser`; tắt tự cài: `--no-auto-setup`.
 4. Nhập tên nhân vật đang chơi, nickname của bạn, tên đồng đội (nếu muốn May gọi tên).
 5. Bấm **Bắt đầu trận** để May chào và tự giới thiệu. Gọi "ê May …" để May trả lời.
 
@@ -258,5 +279,7 @@ Không chạy agent khi đang ở trong trận Valorant nếu không cần — t
 .\scripts\build_exe.ps1
 ```
 
-Tạo `dist\MayValorant.exe` (đã gồm Pillow/mss/dxcam cho xem màn hình) + vẫn cần file `config.toml`
-cạnh nó (hoặc để mặc định). Bản `.exe` được build tự động trên GitHub Actions khi đẩy tag `v*`.
+Tạo `dist\MayValorant.exe` — một cửa sổ app, không console (đã gồm pywebview/WebView2, Pillow/mss/dxcam
+cho xem màn hình, ffmpeg/edge-tts). File cần một thư mục ghi được (vd `D:\May`); lần đầu chạy app
+tự tạo `config.toml`, `persona.md`, `logs\` cạnh exe. Kiểm tra nhanh: `MayValorant.exe --check-desktop`.
+Bản `.exe` được build tự động trên GitHub Actions khi đẩy tag `v*`.

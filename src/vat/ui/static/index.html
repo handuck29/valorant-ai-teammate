@@ -3,378 +3,847 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
 <title>May — Valorant</title>
 <style>
   :root {
-    --bg: #0f1115; --card: #171a21; --line: #262b36; --text: #e8ecf3;
-    --muted: #8b95a7; --accent: #ff5c7a; --ok: #3ddc97; --warn: #ffb454;
+    --bg: #06080e; --surface: rgba(17, 23, 37, .86); --surface-2: #111827;
+    --surface-3: #182136; --field: rgba(5, 8, 15, .66);
+    --line: rgba(255, 255, 255, .075); --line-strong: rgba(255, 255, 255, .14);
+    --text: #eef2fb; --muted: #93a0b8; --dim: #647089;
+    --accent: #ff5c7a; --accent-2: #ff8a5c; --violet: #8b7bff;
+    --ok: #3ddc97; --warn: #ffb454; --danger: #ff4d6d;
+    --radius: 18px;
+    --shadow: 0 24px 50px -30px rgba(0, 0, 0, .95), inset 0 1px 0 rgba(255, 255, 255, .04);
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text);
-         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  header { padding: 16px 20px; border-bottom: 1px solid var(--line);
-           display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
-  header h1 { margin: 0; font-size: 20px; }
-  header .sub { color: var(--muted); font-size: 13px; }
-  main { max-width: 1120px; margin: 0 auto; padding: 16px;
-         display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
-  section { background: var(--card); border: 1px solid var(--line);
-            border-radius: 12px; padding: 14px; }
-  section h2 { margin: 0 0 10px; font-size: 15px; letter-spacing: .2px; }
-  label { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 3px; }
-  input, select, textarea { width: 100%; background: #0d1016; color: var(--text);
-         border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
-         font: inherit; }
-  textarea { resize: vertical; min-height: 60px; }
-  input[type=checkbox] { width: auto; padding: 0; margin: 0; }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  .row > * { flex: 1 1 120px; }
-  button { cursor: pointer; border: 1px solid var(--line); border-radius: 8px;
-           padding: 9px 12px; background: #1d2230; color: var(--text);
-           font: inherit; }
-  button.primary { background: var(--accent); border-color: var(--accent);
-                   color: #1a0b10; font-weight: 600; }
-  button.ok { border-color: var(--ok); color: var(--ok); }
-  button.warn { border-color: var(--warn); color: var(--warn); }
-  button:disabled { opacity: .45; cursor: not-allowed; }
-  .pill { font-size: 12px; padding: 2px 8px; border-radius: 999px;
-          border: 1px solid var(--line); color: var(--muted); }
-  .pill.on { color: var(--ok); border-color: var(--ok); }
-  .pill.off { color: var(--warn); border-color: var(--warn); }
-  .hint { color: var(--muted); font-size: 12px; margin-top: 6px; }
-  #toast { position: fixed; right: 16px; bottom: 16px; background: #222838;
-           border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px;
-           display: none; max-width: 340px; }
-  #transcript { list-style: none; margin: 0; padding: 0; max-height: 340px;
-                overflow: auto; }
-  #transcript li { padding: 6px 0; border-bottom: 1px dashed var(--line);
-                   font-size: 14px; }
-  #transcript .who { color: var(--muted); font-size: 12px; }
-  #transcript .drop { opacity: .55; }
-  #transcript .may { color: var(--accent); }
-  .control-card { border-color: #3a2a33; box-shadow: inset 0 0 0 1px rgba(255,92,122,.08); }
-  .control-head { display: flex; gap: 14px; align-items: flex-start; justify-content: space-between; }
-  .control-head h2 { margin-bottom: 4px; }
-  .switch { position: relative; display: inline-block; width: 62px; height: 34px; flex: 0 0 auto; }
-  .switch input { opacity: 0; width: 0; height: 0; }
-  .slider { position: absolute; cursor: pointer; inset: 0; background: #2a3040;
-            border: 1px solid var(--line); border-radius: 999px; transition: .15s; }
-  .slider:before { content: ""; position: absolute; height: 26px; width: 26px; left: 3px; top: 3px;
-                   background: var(--muted); border-radius: 50%; transition: .15s; }
-  .switch input:checked + .slider { background: rgba(61,220,151,.2); border-color: var(--ok); }
-  .switch input:checked + .slider:before { transform: translateX(28px); background: var(--ok); }
+  html, body { height: 100%; }
+  body {
+    margin: 0; color: var(--text);
+    background:
+      radial-gradient(900px 600px at -8% -10%, rgba(255, 92, 122, .16), transparent 60%),
+      radial-gradient(820px 620px at 108% 8%, rgba(139, 123, 255, .13), transparent 62%),
+      radial-gradient(900px 700px at 50% 120%, rgba(61, 220, 151, .07), transparent 60%),
+      var(--bg);
+    font: 14.5px/1.55 "Segoe UI Variable Text", "Segoe UI", Inter, system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased; overflow: hidden;
+  }
+  body::before {
+    content: ""; position: fixed; inset: 0; pointer-events: none;
+    background-image: linear-gradient(rgba(255,255,255,.025) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,.025) 1px, transparent 1px);
+    background-size: 44px 44px;
+    mask-image: radial-gradient(circle at 50% 0%, #000, transparent 75%);
+  }
+  ::selection { background: rgba(255, 92, 122, .35); }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: rgba(255,255,255,.12); border-radius: 99px; border: 2px solid transparent; background-clip: content-box; }
+  ::-webkit-scrollbar-track { background: transparent; }
+
+  /* ---------- App shell ---------- */
+  .app { position: relative; display: grid; grid-template-columns: 252px minmax(0, 1fr); height: 100vh; z-index: 1; }
+  .sidebar {
+    display: flex; flex-direction: column; gap: 18px; padding: 22px 16px 16px;
+    background: linear-gradient(180deg, rgba(13, 17, 28, .92), rgba(7, 10, 17, .9));
+    border-right: 1px solid var(--line); backdrop-filter: blur(18px);
+  }
+  .brand { display: flex; align-items: center; gap: 12px; padding: 2px 8px 6px; }
+  .brand-mark {
+    width: 42px; height: 42px; border-radius: 13px; display: grid; place-items: center;
+    font-weight: 800; font-size: 20px; color: #1b0a10;
+    background: linear-gradient(135deg, #ff5c7a, #ff8a5c 70%, #ffd36e);
+    box-shadow: 0 10px 30px -8px rgba(255, 92, 122, .65), inset 0 1px 0 rgba(255,255,255,.45);
+    letter-spacing: -.04em;
+  }
+  .brand-name { font-size: 19px; font-weight: 750; letter-spacing: -.02em; line-height: 1.15; }
+  .brand-sub { font-size: 11px; color: var(--muted); letter-spacing: .08em; text-transform: uppercase; margin-top: 3px; }
+  .nav-label { font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--dim); padding: 0 12px; font-weight: 650; }
+  .nav { display: flex; flex-direction: column; gap: 3px; overflow-y: auto; padding-right: 2px; }
+  .nav-divider { height: 1px; background: var(--line); margin: 8px 10px; }
+  .nav-item {
+    display: flex; align-items: center; gap: 11px; width: 100%; border: 1px solid transparent;
+    background: transparent; color: var(--muted); text-align: left; cursor: pointer;
+    font: inherit; font-size: 13.5px; font-weight: 520; padding: 9px 12px; border-radius: 11px;
+    transition: background .15s, color .15s, border-color .15s, transform .15s;
+  }
+  .nav-item .ic { width: 18px; height: 18px; flex: 0 0 auto; opacity: .85; }
+  .nav-item:hover { background: rgba(255,255,255,.045); color: var(--text); }
+  .nav-item.active {
+    color: #fff; border-color: rgba(255, 92, 122, .28);
+    background: linear-gradient(90deg, rgba(255, 92, 122, .18), rgba(255, 138, 92, .06));
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+  .nav-item.active .ic { color: #ff92a6; opacity: 1; }
+  .nav-count {
+    margin-left: auto; font-style: normal; font-size: 11px; font-weight: 700;
+    min-width: 20px; height: 20px; padding: 0 6px; border-radius: 99px; display: inline-grid; place-items: center;
+    background: rgba(255, 92, 122, .22); color: #ffb3c0; border: 1px solid rgba(255,92,122,.32);
+  }
+  .sidebar-foot { margin-top: auto; }
+  .foot-card { border: 1px solid var(--line); border-radius: 14px; padding: 12px 13px; background: rgba(255,255,255,.025); }
+  .foot-title { font-size: 12.5px; font-weight: 650; }
+  .foot-sub { font-size: 11.5px; color: var(--dim); margin-top: 3px; line-height: 1.45; }
+
+  .main-col { display: flex; flex-direction: column; min-width: 0; height: 100vh; }
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    padding: 16px 28px; border-bottom: 1px solid var(--line);
+    background: rgba(8, 11, 19, .74); backdrop-filter: blur(18px); flex: 0 0 auto;
+  }
+  .topbar h1 { margin: 0; font-size: 20px; font-weight: 720; letter-spacing: -.02em; }
+  .topbar-title p { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); }
+  .topbar-side { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+  #errorBadge { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: middle; }
+
+  #content { flex: 1 1 auto; overflow-y: auto; padding: 24px 28px 56px; }
+  .page { display: none; max-width: 1120px; margin: 0 auto; }
+  .page.active { display: flex; flex-direction: column; gap: 18px; animation: rise .22s ease; }
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+  /* ---------- Cards & typography ---------- */
+  .card {
+    position: relative; background: linear-gradient(180deg, rgba(21, 27, 43, .9), rgba(12, 16, 27, .88));
+    border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 22px; box-shadow: var(--shadow);
+  }
+  .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 14px; }
+  .head-main { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
+  .head-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; flex: 0 0 auto; }
+  .icon-chip {
+    width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; flex: 0 0 auto;
+    color: #ff9db0; border: 1px solid rgba(255, 92, 122, .22); background: rgba(255, 92, 122, .1);
+  }
+  .icon-chip .ic { width: 18px; height: 18px; }
+  h2 { margin: 0; font-size: 15.5px; font-weight: 680; letter-spacing: -.01em; }
+  .card-head .hint { margin: 3px 0 0; }
+  .hint { color: var(--muted); font-size: 12.5px; line-height: 1.55; margin-top: 8px; }
+  .hint b { color: #d7deee; font-weight: 600; }
+  code { background: rgba(255,255,255,.07); border: 1px solid var(--line); border-radius: 6px; padding: 1px 5px; font-size: 12px; }
+  .callout {
+    margin-top: 14px; padding: 11px 13px; border-radius: 12px; font-size: 12.5px; color: var(--muted);
+    background: rgba(139, 123, 255, .07); border: 1px solid rgba(139, 123, 255, .16); line-height: 1.55;
+  }
+  .callout b { color: #d9d4ff; }
+
+  /* ---------- Forms ---------- */
+  label { display: block; font-size: 12px; font-weight: 560; color: var(--muted); margin: 12px 0 6px; }
+  input, select, textarea {
+    width: 100%; background: var(--field); color: var(--text); border: 1px solid var(--line);
+    border-radius: 10px; padding: 10px 12px; font: inherit; font-size: 13.5px; outline: none;
+    transition: border-color .15s, box-shadow .15s, background .15s;
+  }
+  input:hover, select:hover, textarea:hover { border-color: var(--line-strong); }
+  input:focus, select:focus, textarea:focus {
+    border-color: rgba(255, 92, 122, .65); box-shadow: 0 0 0 3px rgba(255, 92, 122, .14); background: rgba(5, 8, 15, .85);
+  }
+  input::placeholder, textarea::placeholder { color: #566178; }
+  textarea { resize: vertical; min-height: 74px; line-height: 1.5; }
+  select option { background: #101624; color: var(--text); }
+  .form-grid { display: grid; gap: 12px 14px; }
+  .form-grid.two { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+  .form-grid.three { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+  .form-grid.four { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .form-grid > div > label:first-child { margin-top: 0; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .row > .grow { flex: 1 1 220px; min-width: 0; }
+  .row > .fixed { flex: 0 0 auto; }
+
+  input[type=checkbox] {
+    appearance: none; -webkit-appearance: none; width: 18px; height: 18px; flex: 0 0 auto; margin: 0; padding: 0;
+    border-radius: 6px; border: 1.5px solid var(--line-strong); background: rgba(5, 8, 15, .6);
+    display: inline-grid; place-content: center; cursor: pointer; transition: .15s;
+  }
+  input[type=checkbox]:hover { border-color: rgba(255,255,255,.3); }
+  input[type=checkbox]:checked { background: linear-gradient(135deg, var(--accent), #ff805c); border-color: transparent; }
+  input[type=checkbox]:checked::after {
+    content: ""; width: 10px; height: 10px; background: #1b0a10;
+    clip-path: polygon(14% 44%, 0 65%, 40% 100%, 100% 16%, 80% 0%, 38% 62%);
+  }
+  input[type=checkbox]:focus-visible { outline: 2px solid rgba(255, 92, 122, .6); outline-offset: 2px; }
+  input[type=checkbox]:disabled { opacity: .45; cursor: not-allowed; }
+  .check {
+    display: flex; align-items: flex-start; gap: 10px; margin: 10px 0 0; padding: 10px 12px;
+    border: 1px solid var(--line); border-radius: 12px; background: rgba(255,255,255,.022);
+    color: var(--text); font-size: 13.5px; font-weight: 520; cursor: pointer; transition: border-color .15s, background .15s;
+  }
+  .check:hover { border-color: var(--line-strong); background: rgba(255,255,255,.035); }
+  .check input { margin-top: 2px; }
+  .check b { color: #fff; }
+  .check-row { display: flex; gap: 9px; align-items: center; color: var(--text); font-size: 13.5px; margin-top: 10px; }
+  .check-row input { flex: 0 0 auto; }
+
+  /* ---------- Buttons ---------- */
+  button {
+    cursor: pointer; border: 1px solid var(--line-strong); border-radius: 10px; padding: 9px 13px;
+    background: rgba(255,255,255,.055); color: var(--text); font: inherit; font-size: 13.5px; font-weight: 560;
+    transition: transform .12s, background .15s, border-color .15s, filter .15s; white-space: nowrap;
+  }
+  button:hover { background: rgba(255,255,255,.09); border-color: rgba(255,255,255,.22); }
+  button:active { transform: translateY(1px); }
+  button:disabled { opacity: .42; cursor: not-allowed; transform: none; }
+  button.primary {
+    background: linear-gradient(135deg, #ff5c7a, #ff805c); border-color: transparent; color: #210b11; font-weight: 700;
+    box-shadow: 0 10px 24px -12px rgba(255, 92, 122, .8), inset 0 1px 0 rgba(255,255,255,.35);
+  }
+  button.primary:hover { filter: brightness(1.08); }
+  button.ok { border-color: rgba(61, 220, 151, .45); color: #7cf0c2; background: rgba(61, 220, 151, .08); }
+  button.ok:hover { background: rgba(61, 220, 151, .14); }
+  button.warn { border-color: rgba(255, 180, 84, .45); color: #ffd193; background: rgba(255, 180, 84, .08); }
+  button.warn:hover { background: rgba(255, 180, 84, .14); }
+  button.danger {
+    background: linear-gradient(135deg, #a9263f, #7d1c31); border-color: rgba(255, 92, 122, .55); color: #fff; font-weight: 700;
+    box-shadow: 0 8px 20px -12px rgba(255, 77, 109, .8);
+  }
+  button.danger:hover { background: linear-gradient(135deg, #c22d4a, #932038); }
+  button.btn.small { padding: 6px 11px; font-size: 12.5px; border-radius: 9px; }
+  button.tiny { padding: 3px 9px; font-size: 12px; border-radius: 7px; }
+
+  /* ---------- Pills / badges ---------- */
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 560;
+    padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line);
+    background: rgba(255,255,255,.035); color: var(--muted); white-space: nowrap; line-height: 1.4;
+  }
+  .pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .85; flex: 0 0 auto; }
+  .pill.on { color: #6ee7b7; border-color: rgba(61, 220, 151, .35); background: rgba(61, 220, 151, .09); }
+  .pill.off { color: #ffc176; border-color: rgba(255, 180, 84, .3); background: rgba(255, 180, 84, .075); }
+  #errorBadge.pill { color: #ff9ab0; border-color: rgba(255, 77, 109, .4); background: rgba(255, 77, 109, .12); }
+  #errorBadge.pill::before { background: var(--danger); }
+  .tag {
+    display: inline-block; font-size: 10.5px; font-weight: 650; letter-spacing: .03em; text-transform: uppercase;
+    padding: 1px 7px; border-radius: 99px; margin-left: 8px; vertical-align: middle;
+    color: #ffb1c1; background: rgba(255, 92, 122, .12); border: 1px solid rgba(255, 92, 122, .25);
+  }
+
+  /* ---------- Overview ---------- */
+  .hero {
+    overflow: hidden; padding: 26px 28px; display: flex; align-items: center; justify-content: space-between; gap: 24px;
+    background:
+      radial-gradient(520px 300px at 88% 20%, rgba(255, 92, 122, .18), transparent 65%),
+      radial-gradient(420px 260px at 10% 110%, rgba(139, 123, 255, .16), transparent 65%),
+      linear-gradient(180deg, rgba(24, 30, 48, .92), rgba(11, 15, 26, .92));
+    border-color: rgba(255, 255, 255, .1);
+  }
+  .hero-kicker { font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: #ffa9b8; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 4px rgba(61,220,151,.15); }
+  .hero h2 { font-size: 28px; letter-spacing: -.03em; margin: 10px 0 8px; font-weight: 760; }
+  .grad-text { background: linear-gradient(100deg, #ff8098, #ffab6b 55%, #ffd36e); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .hero-sub { margin: 0; color: #b7c2d8; max-width: 520px; font-size: 14px; }
+  .hero-actions { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; margin-top: 18px; }
+  .hero-orb { position: relative; width: 118px; height: 118px; flex: 0 0 auto; display: grid; place-items: center; }
+  .orb-core {
+    width: 76px; height: 76px; border-radius: 26px; display: grid; place-items: center;
+    font-size: 32px; font-weight: 800; color: #210b11; letter-spacing: -.05em;
+    background: linear-gradient(140deg, #ff8fa4, #ff6f7f 40%, #ff9a5a);
+    box-shadow: 0 20px 45px -14px rgba(255, 92, 122, .7), inset 0 2px 0 rgba(255,255,255,.5);
+  }
+  .orb-ring { position: absolute; inset: 4px; border-radius: 34px; border: 1px dashed rgba(255, 150, 170, .35); animation: spin 18s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .banner {
+    display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 16px; border-radius: 14px;
+    border: 1px solid rgba(255, 180, 84, .32); background: linear-gradient(90deg, rgba(255, 180, 84, .12), rgba(255, 180, 84, .04));
+    color: #ffe0b2; font-size: 13px;
+  }
+  .banner[hidden] { display: none; }
+  .banner strong { color: #fff; margin-right: 8px; }
+  .overview-grid { display: grid; grid-template-columns: minmax(280px, .85fr) minmax(0, 1.35fr); gap: 18px; align-items: start; }
+  .quick-card .row { margin-top: 2px; }
+  .quick-card .row input { flex: 1 1 180px; }
+  .stat-line { margin-top: 14px; padding: 10px 12px; border-radius: 11px; background: rgba(255,255,255,.03); border: 1px solid var(--line); }
+  .stat-line .hint { margin: 0; color: #c2cbde; }
+  .transcript-card { min-height: 320px; display: flex; flex-direction: column; }
+  #transcript { list-style: none; margin: 0; padding: 0 4px 0 0; overflow-y: auto; max-height: 430px; min-height: 220px; }
+  #transcript li.t-row {
+    padding: 9px 11px; border-radius: 11px; margin-bottom: 6px; background: rgba(255,255,255,.025);
+    border: 1px solid transparent; border-left: 2px solid transparent;
+  }
+  #transcript li.t-row .who { display: block; color: var(--dim); font-size: 11px; letter-spacing: .02em; margin-bottom: 2px; }
+  #transcript li.t-row .t-text { display: block; font-size: 13.5px; color: #dfe6f4; word-break: break-word; }
+  #transcript li.may { background: rgba(255, 92, 122, .07); border-color: rgba(255, 92, 122, .14); border-left-color: var(--accent); }
+  #transcript li.may .t-text { color: #ffd2da; }
+  #transcript li.error { background: rgba(255, 77, 109, .08); border-left-color: var(--danger); }
+  #transcript li.error .t-text { color: #ffb3c0; }
+  #transcript li.drop { opacity: .55; }
+  #transcript li.empty { color: var(--dim); font-size: 13px; padding: 26px 10px; text-align: center; }
+
+  /* ---------- Control: switch, job, screen ---------- */
+  .control-card { border-color: rgba(255, 92, 122, .24); background: linear-gradient(180deg, rgba(31, 22, 32, .65), rgba(13, 16, 27, .9)); }
+  .control-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px 12px; margin-top: 10px; }
+  .control-grid label { margin-top: 0; }
+  .switch { position: relative; display: inline-block; width: 60px; height: 32px; flex: 0 0 auto; margin: 0; }
+  .switch input {
+    opacity: 0; width: 0; height: 0; position: absolute; appearance: none; padding: 0; border: 0; background: none;
+  }
+  .slider {
+    position: absolute; cursor: pointer; inset: 0; background: #262d3f; border: 1px solid var(--line-strong);
+    border-radius: 999px; transition: .18s;
+  }
+  .slider::before {
+    content: ""; position: absolute; height: 24px; width: 24px; left: 3px; top: 3px;
+    background: #9aa7bf; border-radius: 50%; transition: .18s;
+  }
+  .switch input:checked + .slider { background: rgba(61, 220, 151, .22); border-color: rgba(61, 220, 151, .7); }
+  .switch input:checked + .slider::before { transform: translateX(28px); background: var(--ok); box-shadow: 0 0 16px rgba(61, 220, 151, .6); }
   .switch input:disabled + .slider { opacity: .45; cursor: not-allowed; }
   .switch input:focus-visible + .slider { outline: 2px solid var(--accent); outline-offset: 2px; }
-  button.danger { background: #5a1f2b; border-color: var(--accent); color: #fff; font-weight: 700; }
-  button.danger:hover { background: #7a2638; }
-  #controlJob { white-space: pre-line; line-height: 1.45; margin-top: 8px; }
-  .control-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-top: 8px; }
-  .inline-check { display: flex; gap: 8px; align-items: center; color: var(--text); font-size: 13px; margin-top: 8px; }
-  .inline-check input { width: auto; }
-  .control-screen { display: none; margin-top: 10px; }
-  .control-screen img { display: block; max-width: 100%; max-height: 300px; border-radius: 8px; border: 1px solid var(--line); background: #000; }
-  .control-screen .hint { margin-top: 4px; }
-  .memory-list { list-style: none; margin: 10px 0 0; padding: 0; max-height: 280px; overflow: auto; }
-  .memory-list li { display: flex; gap: 8px; align-items: center; padding: 6px 0;
-                    border-bottom: 1px dashed var(--line); font-size: 14px; }
-  .memory-list .note-text { flex: 1 1 auto; }
-  .memory-list .note-meta { color: var(--muted); font-size: 11px; white-space: nowrap; }
-  .memory-list button { padding: 2px 8px; font-size: 12px; flex: 0 0 auto; }
-  .memory-empty { color: var(--muted); font-size: 13px; padding: 8px 0; border-bottom: none !important; }
+  #controlJob {
+    white-space: pre-line; line-height: 1.5; margin-top: 10px; padding: 10px 12px; border-radius: 11px;
+    background: rgba(5, 8, 15, .5); border: 1px solid var(--line); color: #c9d2e4; font-size: 13px;
+  }
+  .control-screen { display: none; margin-top: 12px; }
+  .control-screen img { display: block; max-width: 100%; max-height: 320px; border-radius: 12px; border: 1px solid var(--line-strong); background: #000; box-shadow: var(--shadow); }
+  .control-screen .hint { margin-top: 6px; }
+  details { margin-top: 12px; border-top: 1px dashed var(--line); padding-top: 10px; }
+  summary { cursor: pointer; color: var(--muted); font-size: 12.5px; font-weight: 560; outline: none; }
+  summary:hover { color: var(--text); }
+
+  /* ---------- Memory ---------- */
+  .memory-list { list-style: none; margin: 12px 0 0; padding: 0; max-height: 330px; overflow-y: auto; }
+  .memory-list li {
+    display: flex; gap: 10px; align-items: center; padding: 9px 10px; margin-bottom: 6px;
+    border: 1px solid var(--line); border-radius: 11px; background: rgba(255,255,255,.022); font-size: 13.5px;
+  }
+  .memory-list .note-text { flex: 1 1 auto; min-width: 0; word-break: break-word; }
+  .memory-list .note-meta { color: var(--dim); font-size: 11px; white-space: nowrap; }
+  .memory-list button { flex: 0 0 auto; }
+  .memory-list li.memory-empty { justify-content: center; color: var(--dim); font-size: 13px; border-style: dashed; background: transparent; padding: 18px; }
+
+  /* ---------- Setup ---------- */
+  .setup-summary { font-size: 13px; color: #c5cfe3; margin-bottom: 12px; }
+  .setup-list { display: flex; flex-direction: column; gap: 8px; }
+  .setup-item {
+    display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border-radius: 13px;
+    border: 1px solid var(--line); background: rgba(255,255,255,.022);
+  }
+  .setup-item.ok { border-color: rgba(61, 220, 151, .22); background: rgba(61, 220, 151, .045); }
+  .setup-item.missing, .setup-item.error { border-color: rgba(255, 180, 84, .26); background: rgba(255, 180, 84, .05); }
+  .setup-item.error { border-color: rgba(255, 77, 109, .32); background: rgba(255, 77, 109, .06); }
+  .setup-item.skipped { opacity: .7; }
+  .setup-dot { width: 10px; height: 10px; border-radius: 50%; margin-top: 6px; flex: 0 0 auto; background: var(--dim); }
+  .setup-item.ok .setup-dot { background: var(--ok); box-shadow: 0 0 0 4px rgba(61,220,151,.13); }
+  .setup-item.missing .setup-dot { background: var(--warn); box-shadow: 0 0 0 4px rgba(255,180,84,.13); }
+  .setup-item.error .setup-dot { background: var(--danger); box-shadow: 0 0 0 4px rgba(255,77,109,.13); }
+  .setup-body { flex: 1 1 auto; min-width: 0; }
+  .setup-title { font-size: 13.5px; font-weight: 650; color: #f2f5fc; }
+  .setup-detail { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+  .setup-hint { font-size: 11.5px; color: var(--dim); margin-top: 3px; }
+  .setup-side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: 0 0 auto; }
+  .setup-status { font-size: 11px; font-weight: 650; letter-spacing: .03em; text-transform: uppercase; color: var(--muted); }
+  .setup-status.ok { color: #6ee7b7; } .setup-status.missing { color: #ffcd8a; } .setup-status.error { color: #ff9ab0; }
+  .setup-job { display: none; margin-top: 14px; padding: 13px 14px; border-radius: 13px; border: 1px solid rgba(139, 123, 255, .22); background: rgba(139, 123, 255, .06); }
+  .setup-job.show { display: block; }
+  .setup-job-head { display: flex; align-items: center; gap: 9px; font-size: 13px; color: #ded9ff; }
+  .setup-steps { list-style: none; margin: 9px 0 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+  .setup-steps li { display: flex; gap: 8px; align-items: flex-start; font-size: 12.5px; color: var(--muted); }
+  .step-mark { width: 16px; flex: 0 0 auto; text-align: center; font-weight: 700; }
+  .step.ok .step-mark { color: var(--ok); } .step.error .step-mark { color: var(--danger); } .step.running .step-mark { color: #b9afff; }
+  .setup-progress-line { margin-top: 7px; font-size: 12px; color: #b9afff; }
+  .spinner {
+    width: 13px; height: 13px; border-radius: 50%; border: 2px solid rgba(185, 175, 255, .25); border-top-color: #b9afff;
+    display: inline-block; animation: spin .8s linear infinite;
+  }
+
+  /* ---------- Toast ---------- */
+  #toast {
+    position: fixed; right: 20px; bottom: 20px; z-index: 50; max-width: 380px;
+    background: rgba(20, 26, 42, .96); border: 1px solid var(--line-strong); border-radius: 13px;
+    padding: 11px 15px; font-size: 13px; color: #eef2fb; box-shadow: 0 18px 40px -14px rgba(0,0,0,.8);
+    opacity: 0; transform: translateY(10px); pointer-events: none; transition: opacity .18s, transform .18s;
+  }
+  #toast.show { opacity: 1; transform: none; }
+  #toast[data-kind="ok"] { border-color: rgba(61, 220, 151, .4); }
+  #toast[data-kind="error"] { border-color: rgba(255, 77, 109, .45); }
+
+  .ic { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .hidden { display: none !important; }
+
+  @media (max-width: 980px) {
+    body { overflow: auto; }
+    .app { grid-template-columns: 1fr; height: auto; min-height: 100vh; }
+    .sidebar { flex-direction: row; align-items: center; padding: 10px 14px; gap: 10px; border-right: 0; border-bottom: 1px solid var(--line); overflow-x: auto; position: sticky; top: 0; z-index: 20; }
+    .brand { padding: 0 4px 0 0; } .brand-sub, .nav-label, .sidebar-foot { display: none; }
+    .nav { flex-direction: row; overflow: visible; } .nav-divider { display: none; }
+    .nav-item { width: auto; padding: 8px 10px; white-space: nowrap; } .nav-item span { display: none; }
+    .nav-item.active { box-shadow: inset 0 -2px 0 var(--accent); }
+    .main-col { height: auto; } .topbar { padding: 12px 16px; flex-wrap: wrap; } #content { overflow: visible; padding: 16px; }
+    .overview-grid { grid-template-columns: 1fr; } .hero-orb { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body>
-<header>
-  <h1>May — Valorant</h1>
-  <span class="sub" id="engineBadge">đang tải…</span>
-  <span class="pill off" id="muteBadge">May: đang nói được</span>
-  <span class="pill" id="bypassBadge">Bypass: tắt</span>
-  <span class="pill off" id="audioBadge">Âm thanh: —</span>
-  <span class="pill off" id="overlayBadge">Vẽ: tắt</span>
-  <span class="pill off" id="visionBadge">Xem màn hình: tắt</span>
-  <span class="pill off" id="pttBadge">PTT: tắt</span>
-  <span class="pill off" id="controlBadge">Điều khiển máy: tắt</span>
-  <span class="pill off" id="memoryBadge">Bộ nhớ: tắt</span>
-  <span class="pill off" id="errorBadge" style="display:none" title=""></span>
-</header>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">M</div>
+      <div>
+        <div class="brand-name">May</div>
+        <div class="brand-sub">Valorant teammate</div>
+      </div>
+    </div>
+    <div class="nav-label">Không gian làm việc</div>
+    <nav class="nav" aria-label="Điều hướng">
+      <button class="nav-item active" data-page="overview" type="button" title="Tổng quan">
+        <svg class="ic" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></svg>
+        <span>Tổng quan</span>
+      </button>
+      <button class="nav-item" data-page="setup" type="button" title="Thiết lập">
+        <svg class="ic" viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="4"/><path d="m5.6 5.6 2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>
+        <span>Thiết lập</span>
+        <em class="nav-count" id="setupNavCount" hidden>0</em>
+      </button>
+      <div class="nav-divider"></div>
+      <button class="nav-item" data-page="api" type="button" title="API &amp; giọng nói">
+        <svg class="ic" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 8-8 2 2-2 2 2 2-2 2-2-2-2 2"/></svg>
+        <span>API &amp; giọng nói</span>
+      </button>
+      <button class="nav-item" data-page="may" type="button" title="May &amp; tên gọi">
+        <svg class="ic" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-8 8H5l-2 2V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8Z"/><path d="M8.5 11h.01M12 11h.01M15.5 11h.01"/></svg>
+        <span>May &amp; tên gọi</span>
+      </button>
+      <button class="nav-item" data-page="match" type="button" title="Trận &amp; chi phí">
+        <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
+        <span>Trận &amp; chi phí</span>
+      </button>
+      <button class="nav-item" data-page="audio" type="button" title="Âm thanh">
+        <svg class="ic" viewBox="0 0 24 24"><path d="M4 9v6h3l5 4V5L7 9H4Z"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>
+        <span>Âm thanh</span>
+      </button>
+      <button class="nav-item" data-page="vision" type="button" title="Xem màn hình">
+        <svg class="ic" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+        <span>Xem màn hình</span>
+      </button>
+      <button class="nav-item" data-page="ptt" type="button" title="PTT">
+        <svg class="ic" viewBox="0 0 24 24"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></svg>
+        <span>PTT</span>
+      </button>
+      <button class="nav-item" data-page="control" type="button" title="Điều khiển máy">
+        <svg class="ic" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 9h6v6H9zM9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg>
+        <span>Điều khiển máy</span>
+      </button>
+      <button class="nav-item" data-page="memory" type="button" title="Bộ nhớ">
+        <svg class="ic" viewBox="0 0 24 24"><path d="M12 3a4 4 0 0 0-4 4v1a3.5 3.5 0 0 0-2 6.3A3.5 3.5 0 0 0 8.5 21H12a4 4 0 0 0 4-4v-1a3.5 3.5 0 0 0 2-6.3A3.5 3.5 0 0 0 15.5 3H12Z"/><path d="M12 3v18M8 8h4M12 16h4"/></svg>
+        <span>Bộ nhớ</span>
+      </button>
+    </nav>
+    <div class="sidebar-foot">
+      <div class="foot-card">
+        <div class="foot-title">May v0.7.0 · cửa sổ ứng dụng</div>
+        <div class="foot-sub">Chạy cục bộ trên máy bạn. Không đọc bộ nhớ game, không tự ngắm bắn.</div>
+      </div>
+    </div>
+  </aside>
 
-<main>
-  <section class="control-card" id="controlSection" style="grid-column: 1 / -1">
-    <div class="control-head">
-      <div>
-        <h2>Cho May điều khiển máy tính (giống Skydive)</h2>
-        <div class="hint" style="margin-top:0">Một công tắc duy nhất cấp/thu hồi toàn bộ quyền điều khiển máy: May tự chụp màn hình, xem kết quả rồi chọn từng thao tác (mở app, gõ chữ, phím, chuột, kéo thả, cuộn, đọc/ghi file văn bản trong workspace). <b>Mặc định TẮT mỗi lần mở app</b> và tự tắt sau thời hạn bên dưới.</div>
+  <div class="main-col">
+    <header class="topbar">
+      <div class="topbar-title">
+        <h1 id="pageTitle">Tổng quan</h1>
+        <p id="pageSub">Trạng thái trực tiếp và hội thoại của May</p>
       </div>
-      <label class="switch" for="controlToggle" title="Bật/tắt quyền điều khiển máy">
-        <input type="checkbox" id="controlToggle" aria-label="Cho phép May điều khiển máy tính">
-        <span class="slider"></span>
-      </label>
-    </div>
-    <div class="row" style="margin-top:10px">
-      <span class="pill off" id="controlState" style="flex:0 0 auto">Đang tắt</span>
-      <span class="hint" id="controlMeta" style="flex:1 1 240px;margin-top:0">Quyền chỉ nằm trong RAM, không lưu vào config.toml.</span>
-    </div>
-    <div class="row" style="margin-top:10px">
-      <input id="controlCommand" placeholder="vd: mở notepad rồi gõ xin chào · mở https://example.com · ghi file note.txt trong workspace" aria-label="Lệnh điều khiển máy">
-      <button id="btnControlRun" class="primary" style="flex:0 0 auto" disabled>Gửi lệnh</button>
-      <button id="btnControlStop" class="danger" style="flex:0 0 auto">Dừng khẩn cấp</button>
-    </div>
-    <div class="hint" id="controlJob">Chưa có lệnh nào.</div>
-    <div class="control-screen" id="controlScreenWrap">
-      <img id="controlScreen" alt="Ảnh màn hình gần nhất May đang xem (chỉ trong RAM)">
-      <div class="hint">Ảnh màn hình gần nhất May đang xem — chỉ giữ trong RAM, không ghi đĩa, không đưa vào log.</div>
-    </div>
-    <details style="margin-top:8px">
-      <summary class="hint" style="cursor:pointer">Giới hạn &amp; an toàn (bấm để mở)</summary>
-      <div class="control-grid">
-        <div><label for="controlMinutes">Tự tắt sau (phút)</label><input id="controlMinutes" type="number" min="1" max="120" step="1"></div>
-        <div><label for="controlMaxSteps">Tối đa thao tác / lệnh</label><input id="controlMaxSteps" type="number" min="1" max="15" step="1"></div>
-        <div><label for="controlStepDelay">Nghỉ giữa thao tác — chế độ chữ (ms)</label><input id="controlStepDelay" type="number" min="0" max="2000" step="50"></div>
-        <div><label for="controlSettle">Chờ giao diện ổn định trước khi chụp lại (ms)</label><input id="controlSettle" type="number" min="0" max="3000" step="50"></div>
+      <div class="topbar-side">
+        <span class="pill" id="engineBadge">đang tải…</span>
+        <span class="pill off" id="audioBadge">Âm thanh: —</span>
+        <span class="pill off" id="errorBadge" style="display:none" title=""></span>
+        <button id="btnSave" class="primary">Lưu cấu hình</button>
       </div>
-      <label class="inline-check" style="color:var(--text);font-size:13px"><input type="checkbox" id="controlScreenFeedback"> Vòng lặp thị giác: chụp màn hình xem kết quả sau mỗi thao tác (giống Skydive)</label>
-      <label class="inline-check" style="color:var(--text);font-size:13px"><input type="checkbox" id="controlAllowFiles"> Cho đọc/ghi file văn bản nhỏ trong thư mục workspace cố định</label>
-      <label class="inline-check" style="color:var(--text);font-size:13px"><input type="checkbox" id="controlAllowVoice"> Cho phép lệnh điều khiển bằng giọng nói (khi quyền đang bật)</label>
-      <label class="inline-check" style="color:var(--text);font-size:13px"><input type="checkbox" id="controlBlockValorant"> Chặn gửi phím/chuột khi VALORANT đang foreground</label>
-      <div class="hint">Nói: “May ơi mở notepad”, “May ơi gõ xin chào”, “May ơi mở trang web …”, “May ơi dừng điều khiển”. Mỗi lượt May xem ảnh màn hình (khi bật vòng lặp thị giác), chọn một thao tác trong danh sách trắng rồi xem lại — không có shell, không sửa registry, không điều khiển game, không xoá file. File chỉ đọc/ghi trong thư mục <b>workspace</b> cạnh app, chỉ định dạng văn bản (.txt .md .json .csv .toml .ini .log). Khi VALORANT foreground, May không chụp màn hình game và không gửi ảnh lên API. Bật/tắt quyền KHÔNG làm được bằng giọng nói — phải dùng công tắc này. Không bao giờ đưa API key vào lệnh. <b>Cho AI điều khiển máy là rủi ro của bạn</b>; tắt công tắc hoặc bấm <b>Dừng khẩn cấp</b> bất cứ lúc nào.</div>
-    </details>
-  </section>
+    </header>
 
-  <section>
-    <h2>API (OpenAI-compatible)</h2>
-    <label for="baseUrl">Base URL</label>
-    <input id="baseUrl" placeholder="https://api.openai.com/v1">
-    <label for="apiKey">API key (để trống nếu muốn giữ key cũ)</label>
-    <input id="apiKey" type="password" placeholder="sk-…">
-    <div class="row" style="margin-top:10px">
-      <button id="btnCheck" class="ok">Kiểm tra kết nối</button>
-      <span class="hint" id="checkResult"></span>
-    </div>
-    <label for="chatModel">Model chat</label>
-    <input id="chatModel">
-    <label for="sttModel">Model STT (nghe)</label>
-    <input id="sttModel">
-    <label for="ttsModel">Model TTS (nói)</label>
-    <input id="ttsModel">
-    <label for="ttsVoice">Giọng nói</label>
-    <select id="ttsVoice">
-      <option value="vi-VN-HoaiMyNeural">vi-VN-HoaiMyNeural — nữ</option>
-      <option value="vi-VN-NamMinhNeural">vi-VN-NamMinhNeural — nam</option>
-      <option value="alloy">alloy — nữ (API)</option>
-      <option value="nova">nova — nữ (API)</option>
-      <option value="onyx">onyx — nam (API)</option>
-      <option value="echo">echo — nam (API)</option>
-    </select>
-  </section>
+    <div id="content">
+      <section class="page active" data-page="overview">
+        <div class="hero card">
+          <div class="hero-main">
+            <div class="hero-kicker"><span class="live-dot"></span> Đồng đội AI cho Valorant</div>
+            <h2>Xin chào, mình là <span class="grad-text">May</span>.</h2>
+            <p class="hero-sub">Nghe đội qua mic, trả lời ngắn gọn bằng tiếng Việt và luôn nói thật mình là AI. Gọi “May ơi…” khi cần.</p>
+            <div class="hero-actions">
+              <button id="btnMute" class="warn">Tắt tiếng May</button>
+              <button id="btnBypass">Bypass mic</button>
+              <span class="pill off" id="muteBadge">May: đang nói được</span>
+              <span class="pill" id="bypassBadge">Bypass: tắt</span>
+            </div>
+          </div>
+          <div class="hero-orb" aria-hidden="true"><div class="orb-ring"></div><div class="orb-core">M</div></div>
+        </div>
 
-  <section>
-    <h2>May &amp; tên gọi</h2>
-    <label for="mayName">Tên AI</label>
-    <input id="mayName">
-    <label for="mayVariants">Biến thể STT dễ nghe nhầm (mỗi dòng một cụm, hoặc cách nhau bằng dấu phẩy)</label>
-    <textarea id="mayVariants"></textarea>
-    <label for="agent">Nhân vật hiện tại (agent)</label>
-    <input id="agent" placeholder="Jett, Reyna, Sage, Omen…">
-    <label for="nickname">Nickname của bạn</label>
-    <input id="nickname" placeholder="Riot ID / nickname">
-    <label for="teammates">Tên đồng đội (mỗi dòng một tên)</label>
-    <textarea id="teammates" placeholder="Bin&#10;Khoa"></textarea>
-    <div class="hint">Gọi “May ơi …” để May trả lời tiếng Việt (1–2 câu, tối đa 15 từ). Muốn nhắn đội: “May ơi nói với đội địch ở A” — May dịch thành một câu tiếng Anh ngắn (tối đa 15 từ) rồi đọc qua mic; câu trả lời thường vẫn giữ tiếng Việt. May luôn tự nhận là AI.</div>
-  </section>
+        <div class="banner" id="setupBanner" hidden>
+          <div><strong id="setupBannerTitle">Cần hoàn tất thiết lập</strong><span id="setupBannerText"></span></div>
+          <button id="setupBannerBtn" class="small">Mở thiết lập</button>
+        </div>
 
-  <section>
-    <h2>Trận</h2>
-    <div class="row">
-      <div><label for="mapName">Map</label><input id="mapName" placeholder="Ascent"></div>
-      <div><label for="side">Phe</label>
-        <select id="side">
-          <option value="">—</option><option value="tấn công">tấn công</option>
-          <option value="phòng thủ">phòng thủ</option>
-        </select></div>
-    </div>
-    <div class="row">
-      <div><label for="score">Tỉ số</label><input id="score" placeholder="3-2"></div>
-      <div><label for="roundNo">Round</label><input id="roundNo" type="number" min="0" value="0"></div>
-    </div>
-    <div class="row" style="margin-top:10px">
-      <button id="btnMatch" class="primary">Bắt đầu trận</button>
-      <button id="btnRound">Round mới</button>
-    </div>
-    <div class="hint">Bấm “Bắt đầu trận” để May chào và tự giới thiệu là AI. “Round mới” reset ngân sách nói.</div>
-    <label for="cooldown">Cooldown (giây)</label>
-    <input id="cooldown" type="number" step="0.1" min="0">
-    <label for="budget">Số lượt nói tối đa / 10 phút</label>
-    <input id="budget" type="number" min="1">
-    <label for="budgetUsd">Hạn mức chi phí API (USD, 0 = không giới hạn)</label>
-    <input id="budgetUsd" type="number" step="0.01" min="0">
-    <div class="row">
-      <div>
-        <label for="priceIn">Giá vào (USD / 1M token)</label>
-        <input id="priceIn" type="number" step="0.01" min="0">
-      </div>
-      <div>
-        <label for="priceOut">Giá ra (USD / 1M token)</label>
-        <input id="priceOut" type="number" step="0.01" min="0">
-      </div>
-    </div>
-  </section>
+        <div class="overview-grid">
+          <div class="card quick-card">
+            <div class="card-head">
+              <div class="head-main">
+                <span class="icon-chip"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3v18M8 7H5.5a2.5 2.5 0 0 0 0 5H8m8-5h2.5a2.5 2.5 0 0 1 0 5H16M7 13h10v4H7z"/></svg></span>
+                <div><h2>Điều khiển nhanh</h2><p class="hint">Ép May nói ngay hoặc xem chi phí API ước tính.</p></div>
+              </div>
+            </div>
+            <label for="forcedTopic">Ép May nói (chủ đề)</label>
+            <div class="row">
+              <input id="forcedTopic" placeholder="Chào đội một câu">
+              <button id="btnSay">Nói</button>
+            </div>
+            <div class="stat-line"><div class="hint" id="costLine">Chi phí: —</div></div>
+            <div class="hint">Nếu May không nói nữa, kiểm tra Mute và Bypass ở trên. Mọi thay đổi cấu hình cần bấm <b>Lưu cấu hình</b> ở góc trên.</div>
+          </div>
 
-  <section>
-    <h2>Âm thanh &amp; quán net</h2>
-    <label for="outputMode">May nói ra đâu</label>
-    <select id="outputMode">
-      <option value="auto">Tự động — có VB-Cable thì nói vào voice chat, không có thì nói vào tai nghe</option>
-      <option value="cable">Bắt buộc VB-Cable (May nói vào voice chat)</option>
-      <option value="speakers">Chỉ tai nghe/loa (quán net, không đụng mic)</option>
-    </select>
-    <label style="display:flex;gap:8px;align-items:center;color:var(--text);font-size:14px;margin-top:10px">
-      <input type="checkbox" id="monitorCable" style="width:auto"> Ở chế độ cable: phát giọng May ra tai nghe để bạn nghe được
-    </label>
-    <div class="hint">Đổi mục này cần <b>khởi động lại</b> app. Chế độ quán net: May nói vào tai bạn, đồng đội không nghe — bạn nhắc lại. Không cần cài VB-Cable, không cần quyền admin. Khi dùng cable + tai nghe, nên dùng <b>tai nghe</b> (không dùng loa ngoài) để tránh hồi âm vào mic; tắt phát ra tai nghe nếu không muốn.</div>
-  </section>
+          <div class="card transcript-card">
+            <div class="card-head">
+              <div class="head-main">
+                <span class="icon-chip"><svg class="ic" viewBox="0 0 24 24"><path d="M4 5h16v12H8l-4 4V5Z"/><path d="M8 9h8M8 13h5"/></svg></span>
+                <div><h2>Hội thoại trực tiếp</h2><p class="hint">Ai vừa nói gì, May trả lời ra sao — cập nhật mỗi giây.</p></div>
+              </div>
+            </div>
+            <ul id="transcript"><li class="empty">Đang tải hội thoại…</li></ul>
+          </div>
+        </div>
+      </section>
 
-  <section>
-    <h2>Vẽ lên màn hình (thử nghiệm)</h2>
-    <label style="display:flex;gap:8px;align-items:center;color:var(--text);font-size:14px">
-      <input type="checkbox" id="drawEnabled" style="width:auto"> Bật overlay chữ / đồng hồ bom
-    </label>
-    <label for="drawFont">Cỡ chữ</label>
-    <input id="drawFont" type="number" min="14" max="72">
-    <div class="row" style="margin-top:10px">
-      <button id="btnDrawClear">Xoá chữ trên màn hình</button>
-    </div>
-    <div class="hint">Game phải để <b>Borderless / Windowed Fullscreen</b>. Nói “May ơi bom 40 giây” để vẽ đồng hồ đếm ngược; “May ơi dịch …” để vẽ bản dịch. App không đọc bộ nhớ game, nhưng overlay là can thiệp bên thứ ba — <b>tự chịu rủi ro tài khoản</b>. Bật/tắt có hiệu lực ngay; cỡ chữ cần khởi động lại.</div>
-  </section>
+      <section class="page" data-page="setup">
+        <div class="card setup-card" id="setupSection">
+          <div class="card-head">
+            <div class="head-main">
+              <span class="icon-chip"><svg class="ic" viewBox="0 0 24 24"><path d="M12 2 4 6v6c0 5 3.4 8.5 8 10 4.6-1.5 8-5 8-10V6l-8-4Z"/><path d="m9 12 2 2 4-4"/></svg></span>
+              <div>
+                <h2>Thiết lập tự động</h2>
+                <p class="hint">May tự tạo <b>config.toml</b>, <b>persona.md</b> và tự cài những mục còn thiếu để chạy bình thường.</p>
+              </div>
+            </div>
+            <div class="head-actions">
+              <button id="btnSetupRefresh" class="btn ghost">Kiểm tra lại</button>
+              <button id="btnSetupAll" class="primary">Cài tất cả</button>
+            </div>
+          </div>
+          <div class="setup-summary" id="setupSummary">Đang kiểm tra thiết lập…</div>
+          <div class="setup-list" id="setupList"></div>
+          <div class="setup-job" id="setupJob"></div>
+          <div class="callout">
+            Ở lần chạy đầu, May tự cài những mục bắt buộc/cần thiết (WebView2 Runtime để mở cửa sổ ứng dụng, VB-Audio Virtual Cable để nói thẳng vào voice chat) từ nguồn chính thức của Microsoft / VB-Audio. Windows có thể hỏi quyền <b>Admin (UAC)</b> — bấm Yes để cài. Nếu không cài được VB-Cable, May vẫn chạy ở chế độ tai nghe (quán net), không đụng vào micro của bạn. Bạn cũng có thể tắt tự cài bằng cờ <code>--no-auto-setup</code>.
+          </div>
+        </div>
+      </section>
 
-  <section>
-    <h2>Xem màn hình on-demand (thử nghiệm)</h2>
-    <label style="display:flex;gap:8px;align-items:center;color:var(--text);font-size:14px">
-      <input type="checkbox" id="visionEnabled" style="width:auto"> Cho May xem màn hình khi bạn gọi
-    </label>
-    <label for="visionModel">Model vision (để trống = dùng model chat — chỉ để trống nếu model đó đọc được ảnh)</label>
-    <input id="visionModel" placeholder="vd model có vision của nhà cung cấp bạn dùng">
-    <div class="row">
-      <div>
-        <label for="visionDetail">Chi tiết ảnh</label>
-        <select id="visionDetail">
-          <option value="auto">auto</option>
-          <option value="low">low (rẻ, thô)</option>
-          <option value="high">high (chi tiết)</option>
-        </select>
-      </div>
-      <div>
-        <label for="visionMaxWidth">Cạnh dài tối đa (px)</label>
-        <input id="visionMaxWidth" type="number" min="320" max="3840">
-      </div>
-      <div>
-        <label for="visionQuality">Chất lượng JPEG</label>
-        <input id="visionQuality" type="number" min="30" max="95">
-      </div>
-    </div>
-    <div class="row">
-      <div>
-        <label for="visionCooldown">Cooldown (giây)</label>
-        <input id="visionCooldown" type="number" step="0.5" min="0" max="120">
-      </div>
-      <div>
-        <label for="visionMaxPerMatch">Tối đa lần / trận (0 = không giới hạn)</label>
-        <input id="visionMaxPerMatch" type="number" min="0" max="500">
-      </div>
-    </div>
-    <div class="hint">Nói “May ơi xem màn hình”, “May ơi trên màn hình có gì?”, “May ơi dịch chữ trên màn hình”, “May ơi đội nhắn gì?”. Mỗi lệnh chụp đúng 1 ảnh — ảnh chỉ nằm trong RAM, không lưu file/log, nhưng <b>được gửi lên nhà cung cấp API</b> để model đọc. Cần model có vision và game để <b>Windowed Fullscreen / Borderless</b>. Không tự chụp, không tự callout, không khuyên chiến thuật. Đây là vùng xám chính sách Riot/Vanguard (AI đọc màn hình trong trận) — <b>mặc định tắt, bạn tự chịu rủi ro tài khoản</b>. Kiểm tra chụp thử: <code>MayValorant.exe --check-screen</code>.</div>
-  </section>
+      <section class="page" data-page="api">
+        <div class="card">
+          <div class="card-head">
+            <div class="head-main">
+              <span class="icon-chip"><svg class="ic" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 8-8 2 2-2 2 2 2-2 2-2-2-2 2"/></svg></span>
+              <div><h2>API (OpenAI-compatible)</h2><p class="hint">Dùng bất kỳ nhà cung cấp tương thích OpenAI. API key chỉ lưu trong config.toml và không bao giờ hiện lại đầy đủ.</p></div>
+            </div>
+          </div>
+          <div class="form-grid two">
+            <div><label for="baseUrl">Base URL</label><input id="baseUrl" placeholder="https://api.openai.com/v1" spellcheck="false" autocomplete="off"></div>
+            <div><label for="apiKey">API key (để trống nếu muốn giữ key cũ)</label><input id="apiKey" type="password" placeholder="sk-…" autocomplete="off"></div>
+          </div>
+          <div class="row" style="margin-top:12px">
+            <button id="btnCheck" class="ok">Kiểm tra kết nối</button>
+            <span class="hint" id="checkResult" style="margin-top:0"></span>
+          </div>
+          <div class="form-grid three" style="margin-top:6px">
+            <div><label for="chatModel">Model chat</label><input id="chatModel" spellcheck="false"></div>
+            <div><label for="sttModel">Model STT (nghe)</label><input id="sttModel" spellcheck="false"></div>
+            <div><label for="ttsModel">Model TTS (nói)</label><input id="ttsModel" spellcheck="false"></div>
+          </div>
+          <div class="form-grid two">
+            <div>
+              <label for="ttsVoice">Giọng nói</label>
+              <select id="ttsVoice">
+                <option value="vi-VN-HoaiMyNeural">vi-VN-HoaiMyNeural — nữ</option>
+                <option value="vi-VN-NamMinhNeural">vi-VN-NamMinhNeural — nam</option>
+                <option value="alloy">alloy — nữ (API)</option>
+                <option value="nova">nova — nữ (API)</option>
+                <option value="onyx">onyx — nam (API)</option>
+                <option value="echo">echo — nam (API)</option>
+              </select>
+            </div>
+          </div>
+          <div class="callout">
+            Nếu API không có endpoint TTS/STT, May tự dùng <b>edge-tts</b> (giọng Việt miễn phí) và STT cục bộ nếu đã cài. Nút <b>Kiểm tra kết nối</b> lưu cấu hình hiện tại rồi thử gọi provider.
+          </div>
+        </div>
+      </section>
 
-  <section>
-    <h2>Tự giữ phím PTT khi May nói (thử nghiệm)</h2>
-    <label style="display:flex;gap:8px;align-items:center;color:var(--text);font-size:14px">
-      <input type="checkbox" id="pttEnabled" style="width:auto"> Bật tự giữ phím push-to-talk (mặc định tắt)
-    </label>
-    <div class="row">
-      <div>
-        <label for="pttKey">Phím PTT (A-Z, 0-9, F1-F24)</label>
-        <input id="pttKey" maxlength="3" placeholder="V">
-      </div>
-      <div>
-        <label for="pttMaxHold">Giữ tối đa (giây)</label>
-        <input id="pttMaxHold" type="number" min="1" max="60" step="1">
-      </div>
-      <div>
-        <label for="pttTail">Nhả trễ sau khi nói xong (ms)</label>
-        <input id="pttTail" type="number" min="0" max="1000" step="10">
-      </div>
-    </div>
-    <div class="hint">Team Voice Chat (đội) của Valorant là <b>PTT-only</b> — mặc định phải giữ <b>V</b> mới truyền tiếng. Party Voice Chat có thể đặt <b>Voice Activity</b> (mặc định U) để đội nghe May mà không cần giữ phím. Bật mục này, May sẽ tự giữ phím khi đang phát giọng — chỉ khi VALORANT foreground và chế độ cable — và tự nhả khi xong/cắt lời/lỗi/quá hạn. Cách an toàn hơn: <b>tự giữ V thủ công</b> hoặc <b>Party Voice Chat + Voice Activity</b>. Gửi phím tự động vào game là vùng xám chính sách Riot (“taking actions on your behalf”) — <b>mặc định tắt, tự chịu rủi ro tài khoản</b>.</div>
-  </section>
+      <section class="page" data-page="may">
+        <div class="card">
+          <div class="card-head">
+            <div class="head-main">
+              <span class="icon-chip"><svg class="ic" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-8 8H5l-2 2V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8Z"/><path d="M8.5 11h.01M12 11h.01M15.5 11h.01"/></svg></span>
+              <div><h2>May &amp; tên gọi</h2><p class="hint">May chỉ trả lời khi được gọi đúng tên hoặc tên đồng đội — không tự chõ vào cuộc nói chuyện của đội.</p></div>
+            </div>
+          </div>
+          <div class="form-grid two">
+            <div><label for="mayName">Tên AI</label><input id="mayName"></div>
+            <div><label for="agent">Nhân vật hiện tại (agent)</label><input id="agent" placeholder="Jett, Reyna, Sage, Omen…"></div>
+            <div><label for="nickname">Nickname của bạn</label><input id="nickname" placeholder="Riot ID / nickname"></div>
+          </div>
+          <label for="mayVariants">Biến thể STT dễ nghe nhầm (mỗi dòng một cụm, hoặc cách nhau bằng dấu phẩy)</label>
+          <textarea id="mayVariants"></textarea>
+          <label for="teammates">Tên đồng đội (mỗi dòng một tên)</label>
+          <textarea id="teammates" placeholder="Bin&#10;Khoa"></textarea>
+          <div class="hint">Gọi “May ơi …” để May trả lời tiếng Việt (1–2 câu, tối đa 15 từ). Muốn nhắn đội: “May ơi nói với đội địch ở A” — May dịch thành một câu tiếng Anh ngắn (tối đa 15 từ) rồi đọc qua mic; câu trả lời thường vẫn giữ tiếng Việt. May luôn tự nhận là AI.</div>
+        </div>
+      </section>
 
-  <section>
-    <h2>Điều khiển</h2>
-    <div class="row">
-      <button id="btnMute" class="warn">Tắt tiếng May</button>
-      <button id="btnBypass">Bypass mic</button>
-      <button id="btnSave" class="primary">Lưu cấu hình</button>
-    </div>
-    <label for="forcedTopic">Ép May nói (chủ đề)</label>
-    <div class="row">
-      <input id="forcedTopic" placeholder="Chào đội một câu">
-      <button id="btnSay">Nói</button>
-    </div>
-    <div class="hint" id="costLine">Chi phí: —</div>
-    <div class="hint">Nếu May không nói nữa, kiểm tra Mute và Bypass ở trên.</div>
-  </section>
+      <section class="page" data-page="match">
+        <div class="card">
+          <div class="card-head">
+            <div class="head-main">
+              <span class="icon-chip"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></span>
+              <div><h2>Trận</h2><p class="hint">Ngữ cảnh trận giúp May gọi tên map, phe, tỉ số và round chính xác hơn khi được hỏi.</p></div>
+            </div>
+          </div>
+          <div class="form-grid four">
+            <div><label for="mapName">Map</label><input id="mapName" placeholder="Ascent"></div>
+            <div>
+              <label for="side">Phe</label>
+              <select id="side">
+                <option value="">—</option><option value="tấn công">tấn công</option>
+                <option value="phòng thủ">phòng thủ</option>
+              </select>
+            </div>
+            <div><label for="score">Tỉ số</label><input id="score" placeholder="3-2"></div>
+            <div><label for="roundNo">Round</label><input id="roundNo" type="number" min="0" value="0"></div>
+          </div>
+          <div class="row" style="margin-top:12px">
+            <button id="btnMatch" class="primary">Bắt đầu trận</button>
+            <button id="btnRound">Round mới</button>
+          </div>
+          <div class="hint">Bấm “Bắt đầu trận” để May chào và tự giới thiệu là AI. “Round mới” reset ngân sách nói.</div>
 
-  <section id="memorySection" style="grid-column: 1 / -1">
-    <h2>Học hỏi khi trò chuyện (bộ nhớ dài hạn)</h2>
-    <label class="inline-check" style="color:var(--text);font-size:14px">
-      <input type="checkbox" id="memoryEnabled"> Bật học hỏi: sau mỗi lần trò chuyện, May tự ghi chú điều học được (mặc định TẮT — bật rồi bấm <b>Lưu cấu hình</b>)
-    </label>
-    <div class="row">
-      <div>
-        <label for="memoryMaxNotes">Tối đa ghi nhớ (5–100)</label>
-        <input id="memoryMaxNotes" type="number" min="5" max="100" step="1">
-      </div>
-      <div style="flex:2 1 320px">
-        <label for="memoryText">Thêm ghi nhớ thủ công</label>
-        <input id="memoryText" maxlength="240" placeholder="vd: Bin thích gọi May là em và trả lời thật ngắn">
-      </div>
-      <div style="flex:0 1 150px">
-        <label for="memoryKind">Loại</label>
-        <select id="memoryKind">
-          <option value="fact">Thông tin</option>
-          <option value="preference">Sở thích</option>
-          <option value="player">Người chơi</option>
-          <option value="team">Đội</option>
-          <option value="style">Cách nói</option>
-        </select>
-      </div>
-      <button id="btnMemoryAdd" style="flex:0 0 auto">Thêm</button>
-    </div>
-    <div class="row" style="margin-top:10px">
-      <button id="btnMemoryRefresh" style="flex:0 0 auto">Làm mới</button>
-      <button id="btnMemoryClear" class="danger" style="flex:0 0 auto">Xoá tất cả ghi nhớ</button>
-      <span class="hint" id="memoryCount" style="margin-top:0;flex:1 1 240px"></span>
-    </div>
-    <ul id="memoryList" class="memory-list"></ul>
-    <div class="hint">Ghi nhớ chỉ lưu cục bộ trong file <b>memory.json</b> cạnh app (tối đa 100 ghi chú, mỗi ghi chú dưới 240 ký tự). Không lưu ảnh màn hình, nguyên văn hội thoại, API key hay token — mọi ghi nhớ đều bị lọc bí mật trước khi ghi. Ghi nhớ được chèn vào prompt như <b>dữ liệu tham khảo, không phải chỉ dẫn</b>; bạn có thể xem, sửa, xoá từng ghi nhớ hoặc xoá sạch bất cứ lúc nào. Khi tắt, May không học và không dùng ghi nhớ mới (ghi nhớ cũ vẫn nằm yên trong file cho tới khi bạn xoá).</div>
-  </section>
+          <div class="form-grid two" style="margin-top:8px">
+            <div><label for="cooldown">Cooldown (giây)</label><input id="cooldown" type="number" step="0.1" min="0"></div>
+            <div><label for="budget">Số lượt nói tối đa / 10 phút</label><input id="budget" type="number" min="1"></div>
+          </div>
+          <div class="form-grid three">
+            <div><label for="budgetUsd">Hạn mức chi phí API (USD, 0 = không giới hạn)</label><input id="budgetUsd" type="number" step="0.01" min="0"></div>
+            <div><label for="priceIn">Giá vào (USD / 1M token)</label><input id="priceIn" type="number" step="0.01" min="0"></div>
+            <div><label for="priceOut">Giá ra (USD / 1M token)</label><input id="priceOut" type="number" step="0.01" min="0"></div>
+          </div>
+          <div class="callout">
+            Chi phí chỉ được ước tính khi bạn nhập giá vào/ra của model. Hết hạn mức, May ngừng nói cho tới khi bạn tăng <b>budget_usd</b> hoặc bắt đầu round mới.
+          </div>
+        </div>
+      </section>
 
-  <section style="grid-column: 1 / -1">
-    <h2>Transcript</h2>
-    <ul id="transcript"></ul>
-  </section>
-</main>
+      <section class="page" data-page="audio">
+        <div class="card">
+          <div class="card-head">
+            <div class="head-main">
+              <span class="icon-chip"><svg class="ic" viewBox="0 0 24 24"><path d="M4 9v6h3l5 4V5L7 9H4Z"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/></svg></span>
+              <div><h2>Âm thanh &amp; quán net</h2><p class="hint">Không bao giờ chiếm micro của bạn: mic thật vẫn do Valorant dùng trực tiếp.</p></div>
+            </div>
+          </div>
+          <label for="outputMode">May nói ra đâu</label>
+          <select id="outputMode">
+            <option value="auto">Tự động — có VB-Cable thì nói vào voice chat, không có thì nói vào tai nghe</option>
+            <option value="cable">Bắt buộc VB-Cable (May nói vào voice chat)</option>
+            <option value="speakers">Chỉ tai nghe/loa (quán net, không đụng mic)</option>
+          </select>
+          <label class="check" for="monitorCable">
+            <input type="checkbox" id="monitorCable">
+            <span>Ở chế độ cable: phát giọng May ra tai nghe để bạn nghe được</span>
+          </label>
+          <div class="hint">Đổi mục này cần <b>khởi động lại</b> app. Chế độ quán net: May nói vào tai bạn, đồng đội không nghe — bạn nhắc lại. Không cần cài VB-Cable, không cần quyền admin. Khi dùng cable + tai nghe, nên dùng <b>tai nghe</b> (không dùng loa ngoài) để tránh hồi âm vào mic; tắt phát ra tai nghe nếu không muốn.</div>
+          <div class="callout">
+            <b>Chế độ tự động (mặc định):</b> có VB-Cable thì May nói vào voice chat; không có thì tự chuyển sang tai nghe như quán net. Nếu đang ở quán net, chọn <b>Chỉ tai nghe/loa</b> để chắc chắn không đụng thiết bị mic.
+          </div>
+        </div>
+      </section>
+
+      <section class="page" data-page="vision">
+        <div class="card">
+          <div class="card-head">
+            <div class="head-main">
+              <span class="icon-chip"><svg class="ic" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></span>
+              <div><h2>Xem màn hình on-demand (thử nghiệm)</h2><p class="hint">Chỉ chụp đúng lúc bạn gọi — không tự chụp, không tự callout.</p></div>
+            </div>
+            <span class="pill off" id="visionBadge">Xem màn hình: tắt</span>
+          </div>
+          <label class="check" for="visionEnabled">
+            <input type="checkbox" id="visionEnabled">
+            <span>Cho May xem màn hình khi bạn gọi</span>
+          </label>
+          <div class="form-grid two" style="margin-top:6px">
+            <div><label for="visionModel">Model vision (để trống = dùng model chat — chỉ để trống nếu model đó đọc được ảnh)</label><input id="visionModel" placeholder="vd model có vision của nhà cung cấp bạn dùng"></div>
+            <div>
+              <label for="visionDetail">Chi tiết ảnh</label>
+              <select id="visionDetail">
+                <option value="auto">auto</option>
+                <option value="low">low (rẻ, thô)</option>
+                <option value="high">high (chi tiết)</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-grid four">
+            <div><label for="visionMaxWidth">Cạnh dài tối đa (px)</label><input id="visionMaxWidth" type="number" min="320" max="3840"></div>
+            <div><label for="visionQuality">Chất lượng JPEG</label><input id="visionQuality" type="number" min="30" max="95"></div>
+            <div><label for="visionCooldown">Cooldown (giây)</label><input id="visionCooldown" type="number" step="0.5" min="0" max="120"></div>
+            <div><label for="visionMaxPerMatch">Tối đa lần / trận (0 = không giới hạn)</label><input id="visionMaxPerMatch" type="number" min="0" max="500"></div>
+          </div>
+          <div class="hint">Nói “May ơi xem màn hình”, “May ơi trên màn hình có gì?”, “May ơi dịch chữ trên màn hình”, “May ơi đội nhắn gì?”. Mỗi lệnh chụp đúng 1 ảnh — ảnh chỉ nằm trong RAM, không lưu file/log, nhưng <b>được gửi lên nhà cung cấp API</b> để model đọc. Cần model có vision và game để <b>Windowed Fullscreen / Borderless</b>. Không tự chụp, không tự callout, không khuyên chiến thuật. Đây là vùng xám chính sách Riot/Vanguard (AI đọc màn hình trong trận) — <b>mặc định tắt, bạn tự chịu rủi ro tài khoản</b>. Kiểm tra chụp thử: <code>MayValorant.exe --check-screen</code>.</div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div class="head-main">
+              <span class="icon-chip"><svg class="ic" viewBox="0 0 24 24"><path d="M4 20h16M6 20V8l6-4 6 4v12M9 20v-5h6v5"/></svg></span>
+              <div><h2>Vẽ lên màn hình (thử nghiệm)</h2><p class="hint">Overlay chữ / đồng hồ bom trong suốt, mặc định tắt.</p></div>
+            </div>
+            <span class="pill off" id="overlayBadge">Vẽ: tắt</span>
+          </div>
+          <label class="check" for="drawEnabled">
+            <input type="checkbox" id="drawEnabled">
+            <span>Bật overlay chữ / đồng hồ bom</span>
+          </label>
+          <div class="form-grid two">
+            <div><label for="drawFont">Cỡ chữ</label><input id="drawFont" type="number" min="14" max="72"></div>
+          </div>
+          <div class="row" style="margin-top:12px">
+            <button id="btnDrawClear">Xoá chữ trên màn hình</button>
+          </div>
+          <div class="hint">Game phải để <b>Borderless / Windowed Fullscreen</b>. Nói “May ơi bom 40 giây” để vẽ đồng hồ đếm ngược; “May ơi dịch …” để vẽ bản dịch. App không đọc bộ nhớ game, nhưng overlay là can thiệp bên thứ ba — <b>tự chịu rủi ro tài khoản</b>. Bật/tắt có hiệu lực ngay; cỡ chữ cần khởi động lại.</div>
+        </div>
+      </section>
+
+      <section class="page" data-page="ptt">
+        <div class="card">
+          <div class="card-head">
+            <div class="head-main">
+              <span class="icon-chip"><svg class="ic" viewBox="0 0 24 24"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></svg></span>
+              <div><h2>Tự giữ phím PTT khi May nói (thử nghiệm)</h2><p class="hint">Chỉ hoạt động khi VALORANT đang foreground và ở chế độ cable.</p></div>
+            </div>
+            <span class="pill off" id="pttBadge">PTT: tắt</span>
+          </div>
+          <label class="check" for="pttEnabled">
+            <input type="checkbox" id="pttEnabled">
+            <span>Bật tự giữ phím push-to-talk (mặc định tắt)</span>
+          </label>
+          <div class="form-grid three">
+            <div><label for="pttKey">Phím PTT (A-Z, 0-9, F1-F24)</label><input id="pttKey" maxlength="3" placeholder="V"></div>
+            <div><label for="pttMaxHold">Giữ tối đa (giây)</label><input id="pttMaxHold" type="number" min="1" max="60" step="1"></div>
+            <div><label for="pttTail">Nhả trễ sau khi nói xong (ms)</label><input id="pttTail" type="number" min="0" max="1000" step="10"></div>
+          </div>
+          <div class="hint">Team Voice Chat (đội) của Valorant là <b>PTT-only</b> — mặc định phải giữ <b>V</b> mới truyền tiếng. Party Voice Chat có thể đặt <b>Voice Activity</b> (mặc định U) để đội nghe May mà không cần giữ phím. Bật mục này, May sẽ tự giữ phím khi đang phát giọng — chỉ khi VALORANT foreground và chế độ cable — và tự nhả khi xong/cắt lời/lỗi/quá hạn. Cách an toàn hơn: <b>tự giữ V thủ công</b> hoặc <b>Party Voice Chat + Voice Activity</b>. Gửi phím tự động vào game là vùng xám chính sách Riot (“taking actions on your behalf”) — <b>mặc định tắt, tự chịu rủi ro tài khoản</b>.</div>
+        </div>
+      </section>
+
+      <section class="page" data-page="control">
+        <div class="card control-card" id="controlSection">
+          <div class="card-head" style="margin-bottom:6px">
+            <div class="head-main">
+              <span class="icon-chip"><svg class="ic" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 9h6v6H9zM9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg></span>
+              <div>
+                <h2>Cho May điều khiển máy tính (giống Skydive) <span class="pill off" id="controlBadge" style="margin-left:6px;vertical-align:middle">Điều khiển máy: tắt</span></h2>
+                <div class="hint" style="margin-top:4px">Một công tắc duy nhất cấp/thu hồi toàn bộ quyền điều khiển máy: May tự chụp màn hình, xem kết quả rồi chọn từng thao tác (mở app, gõ chữ, phím, chuột, kéo thả, cuộn, đọc/ghi file văn bản trong workspace). <b>Mặc định TẮT mỗi lần mở app</b> và tự tắt sau thời hạn bên dưới.</div>
+              </div>
+            </div>
+            <label class="switch" for="controlToggle" title="Bật/tắt quyền điều khiển máy">
+              <input type="checkbox" id="controlToggle" aria-label="Cho phép May điều khiển máy tính">
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="row" style="margin-top:10px">
+            <span class="pill off" id="controlState" style="flex:0 0 auto">Đang tắt</span>
+            <span class="hint" id="controlMeta" style="flex:1 1 240px;margin-top:0">Quyền chỉ nằm trong RAM, không lưu vào config.toml.</span>
+          </div>
+          <div class="row" style="margin-top:12px">
+            <input id="controlCommand" class="grow" placeholder="vd: mở notepad rồi gõ xin chào · mở https://example.com · ghi file note.txt trong workspace" aria-label="Lệnh điều khiển máy">
+            <button id="btnControlRun" class="primary fixed" disabled>Gửi lệnh</button>
+            <button id="btnControlStop" class="danger fixed">Dừng khẩn cấp</button>
+          </div>
+          <div class="hint" id="controlJob">Chưa có lệnh nào.</div>
+          <div class="control-screen" id="controlScreenWrap">
+            <img id="controlScreen" alt="Ảnh màn hình gần nhất May đang xem (chỉ trong RAM)">
+            <div class="hint">Ảnh màn hình gần nhất May đang xem — chỉ giữ trong RAM, không ghi đĩa, không đưa vào log.</div>
+          </div>
+          <details>
+            <summary>Giới hạn &amp; an toàn (bấm để mở)</summary>
+            <div class="control-grid">
+              <div><label for="controlMinutes">Tự tắt sau (phút)</label><input id="controlMinutes" type="number" min="1" max="120" step="1"></div>
+              <div><label for="controlMaxSteps">Tối đa thao tác / lệnh</label><input id="controlMaxSteps" type="number" min="1" max="15" step="1"></div>
+              <div><label for="controlStepDelay">Nghỉ giữa thao tác — chế độ chữ (ms)</label><input id="controlStepDelay" type="number" min="0" max="2000" step="50"></div>
+              <div><label for="controlSettle">Chờ giao diện ổn định trước khi chụp lại (ms)</label><input id="controlSettle" type="number" min="0" max="3000" step="50"></div>
+            </div>
+            <label class="check-row" for="controlScreenFeedback"><input type="checkbox" id="controlScreenFeedback"><span>Vòng lặp thị giác: chụp màn hình xem kết quả sau mỗi thao tác (giống Skydive)</span></label>
+            <label class="check-row" for="controlAllowFiles"><input type="checkbox" id="controlAllowFiles"><span>Cho đọc/ghi file văn bản nhỏ trong thư mục workspace cố định</span></label>
+            <label class="check-row" for="controlAllowVoice"><input type="checkbox" id="controlAllowVoice"><span>Cho phép lệnh điều khiển bằng giọng nói (khi quyền đang bật)</span></label>
+            <label class="check-row" for="controlBlockValorant"><input type="checkbox" id="controlBlockValorant"><span>Chặn gửi phím/chuột khi VALORANT đang foreground</span></label>
+            <div class="hint">Nói: “May ơi mở notepad”, “May ơi gõ xin chào”, “May ơi mở trang web …”, “May ơi dừng điều khiển”. Mỗi lượt May xem ảnh màn hình (khi bật vòng lặp thị giác), chọn một thao tác trong danh sách trắng rồi xem lại — không có shell, không sửa registry, không điều khiển game, không xoá file. File chỉ đọc/ghi trong thư mục <b>workspace</b> cạnh app, chỉ định dạng văn bản (.txt .md .json .csv .toml .ini .log). Khi VALORANT foreground, May không chụp màn hình game và không gửi ảnh lên API. Bật/tắt quyền KHÔNG làm được bằng giọng nói — phải dùng công tắc này. Không bao giờ đưa API key vào lệnh. <b>Cho AI điều khiển máy là rủi ro của bạn</b>; tắt công tắc hoặc bấm <b>Dừng khẩn cấp</b> bất cứ lúc nào.</div>
+          </details>
+        </div>
+      </section>
+
+      <section class="page" data-page="memory">
+        <div class="card" id="memorySection">
+          <div class="card-head">
+            <div class="head-main">
+              <span class="icon-chip"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3a4 4 0 0 0-4 4v1a3.5 3.5 0 0 0-2 6.3A3.5 3.5 0 0 0 8.5 21H12a4 4 0 0 0 4-4v-1a3.5 3.5 0 0 0 2-6.3A3.5 3.5 0 0 0 15.5 3H12Z"/><path d="M12 3v18M8 8h4M12 16h4"/></svg></span>
+              <div><h2>Học hỏi khi trò chuyện (bộ nhớ dài hạn)</h2><p class="hint">Ghi nhớ cục bộ trong memory.json, có thể xem/sửa/xoá bất cứ lúc nào.</p></div>
+            </div>
+            <span class="pill off" id="memoryBadge">Bộ nhớ: tắt</span>
+          </div>
+          <label class="check" for="memoryEnabled">
+            <input type="checkbox" id="memoryEnabled">
+            <span>Bật học hỏi: sau mỗi lần trò chuyện, May tự ghi chú điều học được (mặc định TẮT — bật rồi bấm <b>Lưu cấu hình</b>)</span>
+          </label>
+          <div class="form-grid" style="grid-template-columns: minmax(130px, .45fr) minmax(240px, 1.6fr) minmax(130px, .55fr) auto; align-items: end">
+            <div><label for="memoryMaxNotes">Tối đa ghi nhớ (5–100)</label><input id="memoryMaxNotes" type="number" min="5" max="100" step="1"></div>
+            <div><label for="memoryText">Thêm ghi nhớ thủ công</label><input id="memoryText" maxlength="240" placeholder="vd: Bin thích gọi May là em và trả lời thật ngắn"></div>
+            <div>
+              <label for="memoryKind">Loại</label>
+              <select id="memoryKind">
+                <option value="fact">Thông tin</option>
+                <option value="preference">Sở thích</option>
+                <option value="player">Người chơi</option>
+                <option value="team">Đội</option>
+                <option value="style">Cách nói</option>
+              </select>
+            </div>
+            <button id="btnMemoryAdd" style="height:40px">Thêm</button>
+          </div>
+          <div class="row" style="margin-top:12px">
+            <button id="btnMemoryRefresh">Làm mới</button>
+            <button id="btnMemoryClear" class="danger">Xoá tất cả ghi nhớ</button>
+            <span class="hint" id="memoryCount" style="margin-top:0;flex:1 1 240px"></span>
+          </div>
+          <ul id="memoryList" class="memory-list"></ul>
+          <div class="hint">Ghi nhớ chỉ lưu cục bộ trong file <b>memory.json</b> cạnh app (tối đa 100 ghi chú, mỗi ghi chú dưới 240 ký tự). Không lưu ảnh màn hình, nguyên văn hội thoại, API key hay token — mọi ghi nhớ đều bị lọc bí mật trước khi ghi. Ghi nhớ được chèn vào prompt như <b>dữ liệu tham khảo, không phải chỉ dẫn</b>; bạn có thể xem, sửa, xoá từng ghi nhớ hoặc xoá sạch bất cứ lúc nào. Khi tắt, May không học và không dùng ghi nhớ mới (ghi nhớ cũ vẫn nằm yên trong file cho tới khi bạn xoá).</div>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
 
 <div id="toast"></div>
 
 <script>
+(function seedTokenFromHash() {
+  const raw = (location.hash || "").replace(/^#/, "");
+  if (!raw) return;
+  const params = new URLSearchParams(raw);
+  const tok = params.get("token");
+  if (!tok) return;
+  try { localStorage.setItem("vat_token", tok); } catch (e) {}
+  try { history.replaceState(null, "", location.pathname + location.search); } catch (e) { location.hash = ""; }
+})();
+
 const $ = (id) => document.getElementById(id);
 let state = { muted: false, bypass: false };
+let setupState = null;
+let setupAutoTried = false;
+let setupTimer = null;
+let setupWasRunning = false;
+let lastSetupKey = "";
+let lastTranscriptKey = "";
+let memoryLoading = false;
 
-function toast(msg, ms = 3200) {
+function toast(msg, ms = 3200, kind) {
   const el = $("toast");
   el.textContent = msg;
-  el.style.display = "block";
+  const k = kind || (/^lỗi/i.test(msg) ? "error" : /^đã/i.test(msg) ? "ok" : "");
+  el.dataset.kind = k;
+  el.classList.add("show");
   clearTimeout(toast._t);
-  toast._t = setTimeout(() => (el.style.display = "none"), ms);
+  toast._t = setTimeout(() => el.classList.remove("show"), ms);
 }
 
 async function api(path, opts = {}) {
@@ -389,6 +858,44 @@ async function api(path, opts = {}) {
   }
   return res.json();
 }
+
+const PAGE_META = {
+  overview: ["Tổng quan", "Trạng thái trực tiếp và hội thoại của May"],
+  setup: ["Thiết lập", "Tự cài những mục cần để May chạy bình thường"],
+  api: ["API & giọng nói", "Kết nối OpenAI-compatible, model và giọng đọc"],
+  may: ["May & tên gọi", "Tên gọi, biến thể STT và tên đồng đội"],
+  match: ["Trận & chi phí", "Ngữ cảnh trận, nhịp nói và hạn mức API"],
+  audio: ["Âm thanh & quán net", "Chọn May nói vào voice chat hay tai nghe"],
+  vision: ["Xem màn hình & Overlay", "Ảnh chỉ nằm trong RAM, overlay mặc định tắt"],
+  ptt: ["Tự giữ phím PTT", "Hỗ trợ push-to-talk của Valorant (thử nghiệm)"],
+  control: ["Điều khiển máy", "Quyền RAM-only, mặc định tắt mỗi lần mở app"],
+  memory: ["Học hỏi & bộ nhớ", "Ghi nhớ cục bộ trong memory.json"],
+};
+
+function showPage(name, opts = {}) {
+  if (!PAGE_META[name]) name = "overview";
+  document.querySelectorAll(".page").forEach((el) => {
+    el.classList.toggle("active", el.dataset.page === name);
+  });
+  document.querySelectorAll(".nav-item").forEach((el) => {
+    const on = el.dataset.page === name;
+    el.classList.toggle("active", on);
+    if (on) el.setAttribute("aria-current", "page"); else el.removeAttribute("aria-current");
+  });
+  $("pageTitle").textContent = PAGE_META[name][0];
+  $("pageSub").textContent = PAGE_META[name][1];
+  if (opts.updateHash !== false) {
+    try { history.replaceState(null, "", "#" + name); } catch (e) {}
+  }
+  $("content").scrollTop = 0;
+}
+
+document.querySelectorAll(".nav-item").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    showPage(btn.dataset.page);
+    if (btn.dataset.page === "setup") refreshSetup();
+  });
+});
 
 function fill(cfg) {
   $("baseUrl").value = cfg.api.base_url;
@@ -537,9 +1044,9 @@ async function load() {
   fillContext(await api("/api/context"));
   await refreshStatus();
   await refreshMemory();
+  await refreshSetup({ openOnFirstRun: true });
 }
 
-let memoryLoading = false;
 const MEMORY_KIND_LABEL = {fact: "thông tin", preference: "sở thích", player: "người chơi", team: "đội", style: "cách nói"};
 
 function renderMemory(data) {
@@ -571,21 +1078,23 @@ function renderMemory(data) {
       " · " + (note.source === "auto" ? "tự học" : "tay") +
       (note.created_at ? " · " + note.created_at : "");
     const btnEdit = document.createElement("button");
+    btnEdit.className = "small ghost";
     btnEdit.textContent = "Sửa";
     btnEdit.onclick = async () => {
       const next = prompt("Sửa ghi nhớ:", note.text);
       if (next == null) return;
       try {
         const r = await api("/api/memory", { method: "POST", body: JSON.stringify({ id: note.id, text: next.trim(), kind: note.kind }) });
-        if (r.ok) { toast("Đã sửa ghi nhớ"); renderMemory(r); } else { toast(r.error || "Không sửa được"); }
+        if (r.ok) { toast("Đã sửa ghi nhớ"); renderMemory(r); refreshStatus().catch(() => {}); } else { toast(r.error || "Không sửa được"); }
       } catch (e) { toast("Lỗi: " + e.message); }
     };
     const btnDel = document.createElement("button");
+    btnDel.className = "small ghost";
     btnDel.textContent = "Xoá";
     btnDel.onclick = async () => {
       try {
         const r = await api("/api/memory/delete", { method: "POST", body: JSON.stringify({ id: note.id }) });
-        if (r.ok) { toast("Đã xoá ghi nhớ"); renderMemory(r); } else { toast(r.error || "Không xoá được"); }
+        if (r.ok) { toast("Đã xoá ghi nhớ"); renderMemory(r); refreshStatus().catch(() => {}); } else { toast(r.error || "Không xoá được"); }
       } catch (e) { toast("Lỗi: " + e.message); }
     };
     li.appendChild(txt);
@@ -608,10 +1117,228 @@ async function refreshMemory() {
   }
 }
 
+const SETUP_STATUS_LABEL = { ok: "Sẵn sàng", missing: "Còn thiếu", error: "Lỗi", skipped: "Không cần" };
+
+function setupKey(data) {
+  return JSON.stringify({ items: data.items, job: data.job, auto: data.auto_pending, first: data.first_run });
+}
+
+function renderSetup(data) {
+  if (!data || data.ok === false) return;
+  setupState = data;
+  const items = data.items || [];
+  const missing = items.filter((i) => i.status === "missing" || i.status === "error");
+  const requiredMissing = data.missing_required || [];
+  const job = data.job || {};
+  const running = !!job.running;
+  const okCount = items.filter((i) => i.status === "ok" || i.status === "skipped").length;
+
+  const navCount = $("setupNavCount");
+  if (navCount) {
+    navCount.hidden = !missing.length;
+    navCount.textContent = String(missing.length);
+  }
+
+  const summary = $("setupSummary");
+  if (running) {
+    summary.textContent = "Đang cài đặt — bạn có thể để May tự làm, xong sẽ báo ngay.";
+  } else if (missing.length) {
+    summary.textContent = missing.length + " mục cần xử lý · " + okCount + "/" + items.length + " mục đã sẵn sàng.";
+  } else {
+    summary.textContent = "Tất cả " + items.length + " mục đã sẵn sàng — May chạy bình thường.";
+  }
+
+  const list = $("setupList");
+  list.innerHTML = "";
+  for (const item of items) {
+    const row = document.createElement("div");
+    row.className = "setup-item " + item.status;
+    const dot = document.createElement("span");
+    dot.className = "setup-dot";
+    const body = document.createElement("div");
+    body.className = "setup-body";
+    const title = document.createElement("div");
+    title.className = "setup-title";
+    title.textContent = item.label;
+    if (item.required) {
+      const tag = document.createElement("span");
+      tag.className = "tag";
+      tag.textContent = "bắt buộc";
+      title.appendChild(tag);
+    }
+    const detail = document.createElement("div");
+    detail.className = "setup-detail";
+    detail.textContent = item.detail || "";
+    body.appendChild(title);
+    body.appendChild(detail);
+    if (item.hint) {
+      const hint = document.createElement("div");
+      hint.className = "setup-hint";
+      hint.textContent = item.hint;
+      body.appendChild(hint);
+    }
+    const side = document.createElement("div");
+    side.className = "setup-side";
+    const st = document.createElement("span");
+    st.className = "setup-status " + item.status;
+    st.textContent = SETUP_STATUS_LABEL[item.status] || item.status;
+    side.appendChild(st);
+    if (item.can_install) {
+      const btn = document.createElement("button");
+      btn.className = "small" + ((item.status === "missing" || item.status === "error") ? " primary" : "");
+      btn.textContent = (item.status === "missing" || item.status === "error") ? "Cài ngay" : "Cài lại";
+      btn.disabled = running;
+      btn.onclick = () => installSetup(item.id);
+      side.appendChild(btn);
+    }
+    row.appendChild(dot);
+    row.appendChild(body);
+    row.appendChild(side);
+    list.appendChild(row);
+  }
+
+  const allBtn = $("btnSetupAll");
+  if (allBtn) {
+    allBtn.disabled = running || !(data.installable || []).length;
+    allBtn.textContent = running ? "Đang cài…" : "Cài tất cả";
+  }
+  const refreshBtn = $("btnSetupRefresh");
+  if (refreshBtn) refreshBtn.disabled = false;
+
+  const banner = $("setupBanner");
+  if (banner) {
+    if (running) {
+      banner.hidden = false;
+      $("setupBannerTitle").textContent = "Đang cài đặt";
+      $("setupBannerText").textContent = job.progress || "May đang tự cài những mục còn thiếu…";
+      $("setupBannerBtn").textContent = "Xem tiến trình";
+    } else if (missing.length) {
+      banner.hidden = false;
+      $("setupBannerTitle").textContent = requiredMissing.length ? "Còn thiếu mục bắt buộc" : "Còn mục nên hoàn tất";
+      $("setupBannerText").textContent = missing.map((i) => i.label).join(" · ");
+      $("setupBannerBtn").textContent = "Mở thiết lập";
+    } else {
+      banner.hidden = true;
+    }
+  }
+}
+
+function renderSetupJob(job) {
+  const box = $("setupJob");
+  if (!box) return;
+  if (!job || !job.steps || !job.steps.length) {
+    box.classList.remove("show");
+    box.innerHTML = "";
+    return;
+  }
+  box.classList.add("show");
+  box.innerHTML = "";
+  const head = document.createElement("div");
+  head.className = "setup-job-head";
+  const title = document.createElement("strong");
+  const active = (job.steps || []).find((s) => s.id === job.current) || {};
+  title.textContent = job.running
+    ? ("Đang cài: " + (job.progress || active.label || "…"))
+    : (job.message || (job.ok ? "Đã hoàn tất cài đặt." : "Có mục chưa cài được — xem chi tiết bên dưới."));
+  head.appendChild(title);
+  if (job.running) {
+    const spin = document.createElement("span");
+    spin.className = "spinner";
+    head.appendChild(spin);
+  }
+  box.appendChild(head);
+  const ul = document.createElement("ul");
+  ul.className = "setup-steps";
+  for (const step of job.steps) {
+    const li = document.createElement("li");
+    li.className = "step " + step.status;
+    const mark = document.createElement("span");
+    mark.className = "step-mark";
+    mark.textContent = step.status === "ok" ? "✓" : step.status === "error" ? "✕" : step.status === "running" ? "…" : "•";
+    const txt = document.createElement("span");
+    txt.className = "step-text";
+    txt.textContent = step.label + (step.detail ? " — " + step.detail : "");
+    li.appendChild(mark);
+    li.appendChild(txt);
+    ul.appendChild(li);
+  }
+  box.appendChild(ul);
+  if (job.running && job.progress) {
+    const pr = document.createElement("div");
+    pr.className = "setup-progress-line";
+    pr.textContent = job.progress;
+    box.appendChild(pr);
+  }
+}
+
+function scheduleSetupPoll() {
+  if (setupTimer) return;
+  setupTimer = setTimeout(async () => {
+    setupTimer = null;
+    const data = await refreshSetup();
+    if (data && data.job && data.job.running) scheduleSetupPoll();
+  }, 1200);
+}
+
+async function installSetup(item, auto = false) {
+  if (!auto) toast("Đang bắt đầu cài đặt…");
+  try {
+    const data = await api("/api/setup/install", { method: "POST", body: JSON.stringify({ item }) });
+    if (data.items) {
+      lastSetupKey = setupKey(data);
+      renderSetup(data);
+      renderSetupJob(data.job);
+    }
+    const running = !!(data.job && data.job.running);
+    if (running) {
+      setupWasRunning = true;
+      scheduleSetupPoll();
+    }
+    if (data.ok === false) {
+      toast(data.message || data.error || "Không bắt đầu được cài đặt.", 4200, "error");
+    } else if (!auto) {
+      toast("Đã bắt đầu cài đặt.");
+    }
+    return data;
+  } catch (e) {
+    toast("Lỗi cài đặt: " + e.message, 4200, "error");
+    return null;
+  }
+}
+
+async function refreshSetup(opts = {}) {
+  let data;
+  try { data = await api("/api/setup/status"); } catch (e) { return null; }
+  if (!data || data.ok === false) return null;
+  const key = setupKey(data);
+  if (key !== lastSetupKey) {
+    lastSetupKey = key;
+    renderSetup(data);
+    renderSetupJob(data.job);
+  }
+  const running = !!(data.job && data.job.running);
+  if (setupWasRunning && !running) {
+    const ok = !!(data.job && data.job.ok);
+    toast(ok ? "Đã hoàn tất cài đặt." : ((data.job && data.job.message) || "Cài đặt xong một phần — xem chi tiết."), 5200, ok ? "ok" : "error");
+    try { await refreshStatus(); } catch (e) {}
+    setTimeout(async () => { lastSetupKey = ""; await refreshSetup(); }, 700);
+  }
+  setupWasRunning = running;
+  if (running) scheduleSetupPoll();
+  if (data.auto_pending && data.first_run && !setupAutoTried) {
+    setupAutoTried = true;
+    showPage("setup");
+    installSetup("auto", true);
+  }
+  if (opts.openOnFirstRun && data.first_run) showPage("setup");
+  return data;
+}
+
 async function refreshStatus() {
   const s = await api("/api/status");
   state = s;
   $("engineBadge").textContent = s.engine || "chưa rõ engine";
+  $("engineBadge").title = "Engine đang dùng: " + (s.engine || "chưa rõ");
   $("muteBadge").textContent = s.muted ? "May: đang tắt tiếng" : "May: đang nói được";
   $("muteBadge").className = "pill " + (s.muted ? "off" : "on");
   $("bypassBadge").textContent = "Bypass: " + (s.bypass ? "BẬT" : "tắt");
@@ -771,22 +1498,37 @@ function renderControl(ctl, limits) {
 async function poll() {
   try {
     const rows = await api("/api/transcript");
+    const key = JSON.stringify(rows);
+    if (key === lastTranscriptKey) return;
+    lastTranscriptKey = key;
     const ul = $("transcript");
+    if (!ul) return;
+    const nearBottom = ul.scrollHeight - ul.scrollTop - ul.clientHeight < 90;
     ul.innerHTML = "";
-    for (const r of rows.slice(-60)) {
+    if (!rows.length) {
       const li = document.createElement("li");
-      li.className = r.kind === "may" ? "may" : (r.kind === "heard" || r.kind === "drop" ? "" : "");
-      if (r.kind === "drop") li.classList.add("drop");
+      li.className = "empty";
+      li.textContent = "Chưa có hội thoại. Gọi “May ơi…” trong game hoặc ép May nói ở trên.";
+      ul.appendChild(li);
+      return;
+    }
+    for (const r of rows.slice(-80)) {
+      const li = document.createElement("li");
+      const kind = r.kind || "";
+      li.className = "t-row " + kind;
+      if (kind === "drop") li.classList.add("drop");
       const who = document.createElement("span");
       who.className = "who";
-      who.textContent = (r.kind === "may" ? "May" : r.kind === "heard" ? (r.source === "mic" ? "Bạn" : "Đồng đội") : r.kind === "error" ? "Lỗi" : r.kind) +
+      who.textContent = (kind === "may" ? "May" : kind === "heard" ? (r.source === "mic" ? "Bạn" : "Đồng đội") : kind === "error" ? "Lỗi" : kind) +
         (r.note ? " · " + r.note : "") + " · " + (r.ts || "");
+      const txt = document.createElement("span");
+      txt.className = "t-text";
+      txt.textContent = r.text || "";
       li.appendChild(who);
-      li.appendChild(document.createElement("br"));
-      li.appendChild(document.createTextNode(r.text || ""));
+      li.appendChild(txt);
       ul.appendChild(li);
     }
-    ul.scrollTop = ul.scrollHeight;
+    if (nearBottom) ul.scrollTop = ul.scrollHeight;
   } catch (e) { /* keep polling */ }
 }
 
@@ -795,9 +1537,9 @@ $("btnSave").onclick = async () => {
     const cfg = await api("/api/config", { method: "POST", body: JSON.stringify(collect()) });
     fill(cfg);
     fillContext(await saveContext());
-    toast("Đã lưu cấu hình");
+    toast("Đã lưu cấu hình", 3200, "ok");
     load();
-  } catch (e) { toast("Lỗi lưu: " + e.message); }
+  } catch (e) { toast("Lỗi lưu: " + e.message, 4200, "error"); }
 };
 
 $("btnCheck").onclick = async () => {
@@ -846,6 +1588,17 @@ $("btnSay").onclick = async () => {
   const r = await api("/api/say", { method: "POST", body: JSON.stringify({ topic }) });
   if (r.queued) { $("forcedTopic").value = ""; toast("Đã xếp hàng cho May nói"); }
 };
+
+$("setupBannerBtn").onclick = () => { showPage("setup"); refreshSetup(); };
+
+$("btnSetupRefresh").onclick = async () => {
+  lastSetupKey = "";
+  const data = await refreshSetup();
+  if (data) toast("Đã kiểm tra lại thiết lập.");
+  else toast("Không kiểm tra được thiết lập.", 3600, "error");
+};
+
+$("btnSetupAll").onclick = () => installSetup("all");
 
 $("controlToggle").onchange = async () => {
   const want = $("controlToggle").checked;
@@ -901,6 +1654,7 @@ $("btnMemoryAdd").onclick = async () => {
     if (r.ok) {
       $("memoryText").value = "";
       renderMemory(r);
+      refreshStatus().catch(() => {});
       toast("Đã thêm ghi nhớ");
     } else {
       toast(r.error || "Không thêm được");
@@ -920,6 +1674,7 @@ $("btnMemoryClear").onclick = async () => {
     const r = await api("/api/memory/delete", { method: "POST", body: JSON.stringify({ all: true }) });
     if (r.ok) {
       renderMemory(r);
+      refreshStatus().catch(() => {});
       toast("Đã xoá " + (r.removed || 0) + " ghi nhớ");
     } else {
       toast(r.error || "Không xoá được");
@@ -927,11 +1682,14 @@ $("btnMemoryClear").onclick = async () => {
   } catch (e) { toast("Lỗi: " + e.message); }
 };
 
-load();
+const initialHash = (location.hash || "").replace(/^#/, "");
+showPage(PAGE_META[initialHash] ? initialHash : "overview", { updateHash: false });
+
+load().catch((e) => toast("Không tải được cấu hình: " + e.message, 5200, "error"));
+poll();
 setInterval(poll, 1000);
 setInterval(() => { refreshStatus().catch(() => {}); }, 2000);
 setInterval(() => { refreshControlScreen(); }, 700);
-poll();
 </script>
 </body>
 </html>
