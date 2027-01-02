@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import secrets
 import time
 from dataclasses import asdict, dataclass, field, fields
@@ -45,6 +46,7 @@ class AppState:
     config_path: Path | None = None
     audio_status: str = ""
     provider_factory: object | None = None
+    provider_builder: Callable[[AppConfig], object] | None = None
     match: dict = field(default_factory=_fresh_match)
     last_error: str = ""
     last_error_source: str = ""
@@ -115,6 +117,44 @@ def _merge_into(target, values: dict) -> None:
     for key, value in values.items():
         if key in known:
             setattr(target, key, value)
+
+
+def _redact_secrets(text: object, *values: object) -> str:
+    """Keep API keys out of dashboard responses, even if a provider echoes one."""
+    out = str(text or "")
+    for value in values:
+        secret = str(value or "").strip()
+        if secret:
+            out = out.replace(secret, "***")
+    return out
+
+
+def _config_for_provider_request(state: AppState, body: dict) -> AppConfig:
+    """Copy live config and let the dashboard test an unsaved Base URL/key."""
+    cfg = copy.deepcopy(state.config)
+    base_url = body.get("base_url")
+    if isinstance(base_url, str):
+        cfg.api.base_url = base_url.strip()
+    api_key = body.get("api_key")
+    if isinstance(api_key, str) and api_key.strip():
+        cfg.api.api_key = api_key.strip()
+    return cfg
+
+
+def _provider_from_config(state: AppState, cfg: AppConfig):
+    builder = state.provider_builder
+    if builder is not None:
+        return builder(cfg)
+    from vat.providers.openai_compat import OpenAICompatProvider
+
+    return OpenAICompatProvider(
+        cfg.api.base_url,
+        cfg.api.api_key,
+        chat_model=cfg.api.chat_model,
+        stt_model=cfg.api.stt_model,
+        tts_model=cfg.api.tts_model,
+        timeout_s=cfg.api.timeout_s,
+    )
 
 
 def _default_control_provider(state: AppState):
@@ -364,6 +404,135 @@ def create_app(state: AppState) -> Starlette:
             }
         )
 
+    async def post_models(request: Request) -> JSONResponse:
+        """Scan /models using the Base URL/key currently typed in the form."""
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        cfg = _config_for_provider_request(state, body)
+        try:
+            provider = _provider_from_config(state, cfg)
+            list_fn = getattr(provider, "list_models", None)
+            if not callable(list_fn):
+                return JSONResponse(
+                    {
+                        "ok": False,
+                        "models": [],
+                        "count": 0,
+                        "detail": "Provider hiện tại không hỗ trợ quét danh sách model.",
+                    }
+                )
+            models = list_fn()
+        except Exception as exc:  # noqa: BLE001 - report, never crash the dashboard
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "models": [],
+                    "count": 0,
+                    "detail": _redact_secrets(
+                        exc, state.config.api.api_key, body.get("api_key")
+                    ),
+                }
+            )
+        if not isinstance(models, list):
+            models = list(models)
+        cleaned: list[str] = []
+        seen: set[str] = set()
+        for item in models:
+            name = str(item or "").strip()
+            if name and name not in seen:
+                seen.add(name)
+                cleaned.append(name)
+        return JSONResponse(
+            {
+                "ok": True,
+                "models": cleaned,
+                "count": len(cleaned),
+                "detail": f"{len(cleaned)} model",
+            }
+        )
+
+    async def post_model_check(request: Request) -> JSONResponse:
+        """Live-test one selected model (tiny request, minimal tokens/cost)."""
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        cfg = _config_for_provider_request(state, body)
+        kind = str(body.get("kind") or "chat").strip().lower()
+        if kind not in ("chat", "vision", "stt", "tts"):
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "kind": kind,
+                    "detail": f"Loại model không hợp lệ: {kind}",
+                }
+            )
+        model = str(body.get("model") or "").strip()
+        if kind == "vision" and not model:
+            model = (cfg.vision.model or cfg.api.chat_model or "").strip()
+        if not model:
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "kind": kind,
+                    "model": "",
+                    "detail": "Chưa chọn model để kiểm tra.",
+                }
+            )
+        voice = str(body.get("voice") or cfg.api.tts_voice or "alloy")
+        try:
+            provider = _provider_from_config(state, cfg)
+            checker = getattr(provider, "check_model", None)
+            if not callable(checker):
+                return JSONResponse(
+                    {
+                        "ok": False,
+                        "kind": kind,
+                        "model": model,
+                        "detail": "Provider hiện tại không hỗ trợ kiểm tra model.",
+                    }
+                )
+            result = checker(model, kind=kind, voice=voice)
+        except Exception as exc:  # noqa: BLE001 - report, never crash the dashboard
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "kind": kind,
+                    "model": model,
+                    "detail": _redact_secrets(
+                        exc, state.config.api.api_key, body.get("api_key")
+                    ),
+                }
+            )
+        ok = bool(getattr(result, "ok", False))
+        detail = _redact_secrets(
+            getattr(result, "detail", ""),
+            state.config.api.api_key,
+            body.get("api_key"),
+        ).strip()
+        try:
+            latency_ms = int(getattr(result, "latency_ms", 0) or 0)
+        except (TypeError, ValueError):
+            latency_ms = 0
+        if not detail:
+            detail = "Model hoạt động." if ok else "Không kiểm tra được model."
+        if latency_ms > 0:
+            detail = f"{detail} ({latency_ms} ms)"
+        return JSONResponse(
+            {
+                "ok": ok,
+                "kind": kind,
+                "model": model,
+                "detail": detail,
+                "latency_ms": latency_ms,
+            }
+        )
 
     async def get_status(_request: Request) -> JSONResponse:
         control = ensure_control(state)
@@ -627,6 +796,8 @@ def create_app(state: AppState) -> Starlette:
         Route("/api/transcript", get_transcript, methods=["GET"]),
         Route("/api/status", get_status, methods=["GET"]),
         Route("/api/check", post_check, methods=["POST"]),
+        Route("/api/models", post_models, methods=["POST"]),
+        Route("/api/models/check", post_model_check, methods=["POST"]),
         Route("/api/setup/status", get_setup_status, methods=["GET"]),
         Route("/api/setup/install", post_setup_install, methods=["POST"]),
         Route("/api/control", get_control, methods=["GET"]),

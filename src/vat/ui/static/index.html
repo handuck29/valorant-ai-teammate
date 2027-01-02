@@ -146,6 +146,17 @@
   .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
   .row > .grow { flex: 1 1 220px; min-width: 0; }
   .row > .fixed { flex: 0 0 auto; }
+  .model-scan { margin-top: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: rgba(5, 8, 15, .35); }
+  .model-scan > .hint:first-child { margin-top: 0; }
+  .model-browser { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .model-browser[hidden] { display: none; }
+  .model-list { min-height: 168px; padding: 5px; }
+  .model-list option { padding: 5px 8px; border-radius: 6px; }
+  .model-list option:checked { background: linear-gradient(90deg, rgba(255, 92, 122, .32), rgba(255, 138, 92, .18)); color: #fff; }
+  .model-check-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+  .model-check-row .hint { margin-top: 0; flex: 1 1 120px; }
+  .hint.ok { color: #7cf0c2; }
+  .hint.err { color: #ff9ab0; }
 
   input[type=checkbox] {
     appearance: none; -webkit-appearance: none; width: 18px; height: 18px; flex: 0 0 auto; margin: 0; padding: 0;
@@ -427,7 +438,7 @@
     </nav>
     <div class="sidebar-foot">
       <div class="foot-card">
-        <div class="foot-title">May v0.7.1 · cửa sổ ứng dụng</div>
+        <div class="foot-title">May v0.8.0 · cửa sổ ứng dụng</div>
         <div class="foot-sub">Chạy cục bộ trên máy bạn. Không đọc bộ nhớ game, không tự ngắm bắn.</div>
       </div>
     </div>
@@ -536,12 +547,52 @@
           </div>
           <div class="row" style="margin-top:12px">
             <button id="btnCheck" class="ok">Kiểm tra kết nối</button>
+            <button id="btnScanModels" class="primary">Quét model từ API</button>
             <span class="hint" id="checkResult" style="margin-top:0"></span>
           </div>
+          <div class="model-scan" id="modelScanPanel">
+            <div class="hint" id="scanModelsResult" aria-live="polite">Bấm <b>Quét model từ API</b> để lấy danh sách model từ Base URL + API key ở trên (chưa cần lưu), chọn model cho từng vai trò rồi bấm <b>Kiểm tra</b>.</div>
+            <div id="modelBrowser" class="model-browser" hidden>
+              <div class="row">
+                <input id="modelFilter" class="grow" placeholder="Lọc model (vd: gpt, whisper, tts…)" aria-label="Lọc danh sách model" autocomplete="off" spellcheck="false">
+                <span class="hint" id="modelCount" style="margin-top:0"></span>
+              </div>
+              <select id="modelSelect" class="model-list" size="8" aria-label="Danh sách model từ API"></select>
+              <div class="row">
+                <span class="hint" style="margin-top:0">Dùng model đang chọn cho:</span>
+                <button type="button" class="tiny" data-use-model="chatModel">Chat</button>
+                <button type="button" class="tiny" data-use-model="sttModel">STT</button>
+                <button type="button" class="tiny" data-use-model="ttsModel">TTS</button>
+                <button type="button" class="tiny" data-use-model="visionModel">Vision</button>
+              </div>
+            </div>
+          </div>
+          <datalist id="scannedModels"></datalist>
           <div class="form-grid three" style="margin-top:6px">
-            <div><label for="chatModel">Model chat</label><input id="chatModel" spellcheck="false"></div>
-            <div><label for="sttModel">Model STT (nghe)</label><input id="sttModel" spellcheck="false"></div>
-            <div><label for="ttsModel">Model TTS (nói)</label><input id="ttsModel" spellcheck="false"></div>
+            <div>
+              <label for="chatModel">Model chat</label>
+              <input id="chatModel" list="scannedModels" spellcheck="false" autocomplete="off">
+              <div class="model-check-row">
+                <button type="button" class="tiny" id="btnCheckChatModel" data-check-model="chat">Kiểm tra model</button>
+                <span class="hint" id="chatModelCheck" aria-live="polite"></span>
+              </div>
+            </div>
+            <div>
+              <label for="sttModel">Model STT (nghe)</label>
+              <input id="sttModel" list="scannedModels" spellcheck="false" autocomplete="off">
+              <div class="model-check-row">
+                <button type="button" class="tiny" id="btnCheckSttModel" data-check-model="stt">Kiểm tra model</button>
+                <span class="hint" id="sttModelCheck" aria-live="polite"></span>
+              </div>
+            </div>
+            <div>
+              <label for="ttsModel">Model TTS (nói)</label>
+              <input id="ttsModel" list="scannedModels" spellcheck="false" autocomplete="off">
+              <div class="model-check-row">
+                <button type="button" class="tiny" id="btnCheckTtsModel" data-check-model="tts">Kiểm tra model</button>
+                <span class="hint" id="ttsModelCheck" aria-live="polite"></span>
+              </div>
+            </div>
           </div>
           <div class="form-grid two">
             <div>
@@ -557,7 +608,7 @@
             </div>
           </div>
           <div class="callout">
-            Nếu API không có endpoint TTS/STT, May tự dùng <b>edge-tts</b> (giọng Việt miễn phí) và STT cục bộ nếu đã cài. Nút <b>Kiểm tra kết nối</b> lưu cấu hình hiện tại rồi thử gọi provider.
+            Nếu API không có endpoint TTS/STT, May tự dùng <b>edge-tts</b> (giọng Việt miễn phí) và STT cục bộ nếu đã cài. Nút <b>Kiểm tra kết nối</b> lưu cấu hình hiện tại rồi thử gọi provider. <b>Quét model</b> đọc <code>/models</code> từ Base URL + API key đang nhập (chưa lưu); <b>Kiểm tra model</b> gửi một request nhỏ để chắc model đó dùng được với vai trò tương ứng (có thể tốn vài token).
           </div>
         </div>
       </section>
@@ -663,7 +714,14 @@
             <span>Cho May xem màn hình khi bạn gọi</span>
           </label>
           <div class="form-grid two" style="margin-top:6px">
-            <div><label for="visionModel">Model vision (để trống = dùng model chat — chỉ để trống nếu model đó đọc được ảnh)</label><input id="visionModel" placeholder="vd model có vision của nhà cung cấp bạn dùng"></div>
+            <div>
+              <label for="visionModel">Model vision (để trống = dùng model chat — chỉ để trống nếu model đó đọc được ảnh)</label>
+              <input id="visionModel" list="scannedModels" placeholder="vd model có vision của nhà cung cấp bạn dùng" spellcheck="false" autocomplete="off">
+              <div class="model-check-row">
+                <button type="button" class="tiny" id="btnCheckVisionModel" data-check-model="vision">Kiểm tra model</button>
+                <span class="hint" id="visionModelCheck" aria-live="polite"></span>
+              </div>
+            </div>
             <div>
               <label for="visionDetail">Chi tiết ảnh</label>
               <select id="visionDetail">
@@ -835,6 +893,7 @@ let setupWasRunning = false;
 let lastSetupKey = "";
 let lastTranscriptKey = "";
 let memoryLoading = false;
+let scannedModels = [];
 
 function toast(msg, ms = 3200, kind) {
   const el = $("toast");
@@ -895,6 +954,158 @@ document.querySelectorAll(".nav-item").forEach((btn) => {
     showPage(btn.dataset.page);
     if (btn.dataset.page === "setup") refreshSetup();
   });
+});
+
+const MODEL_CHECK_FIELDS = {
+  chat: { input: "chatModel", result: "chatModelCheck" },
+  stt: { input: "sttModel", result: "sttModelCheck" },
+  tts: { input: "ttsModel", result: "ttsModelCheck" },
+  vision: { input: "visionModel", result: "visionModelCheck" },
+};
+
+function populateScannedModels(models) {
+  const seen = new Set();
+  scannedModels = [];
+  for (const raw of (Array.isArray(models) ? models : [])) {
+    const name = String(raw || "").trim();
+    if (name && !seen.has(name)) { seen.add(name); scannedModels.push(name); }
+  }
+  const dl = $("scannedModels");
+  dl.innerHTML = "";
+  for (const name of scannedModels) {
+    const opt = document.createElement("option");
+    opt.value = name;
+    dl.appendChild(opt);
+  }
+  $("modelBrowser").hidden = scannedModels.length === 0;
+  if (scannedModels.length) {
+    $("modelFilter").value = "";
+    $("modelSelect").innerHTML = "";
+    renderModelList();
+  }
+}
+
+function renderModelList() {
+  const sel = $("modelSelect");
+  const q = ($("modelFilter").value || "").trim().toLowerCase();
+  const filtered = q
+    ? scannedModels.filter((name) => name.toLowerCase().includes(q))
+    : scannedModels.slice();
+  const previous = sel.value;
+  sel.innerHTML = "";
+  for (const name of filtered) {
+    const opt = document.createElement("option");
+    opt.value = name;
+    opt.textContent = name;
+    sel.appendChild(opt);
+  }
+  $("modelCount").textContent = filtered.length + "/" + scannedModels.length + " model";
+  if (previous && filtered.includes(previous)) sel.value = previous;
+  else if (filtered.length) sel.selectedIndex = 0;
+}
+
+$("modelFilter").addEventListener("input", renderModelList);
+
+$("btnScanModels").onclick = async () => {
+  const btn = $("btnScanModels");
+  const out = $("scanModelsResult");
+  btn.disabled = true;
+  out.className = "hint";
+  out.textContent = "Đang quét model từ API…";
+  try {
+    const r = await api("/api/models", {
+      method: "POST",
+      body: JSON.stringify({
+        base_url: $("baseUrl").value.trim(),
+        api_key: $("apiKey").value.trim(),
+      }),
+    });
+    if (r.ok) {
+      populateScannedModels(r.models || []);
+      if (scannedModels.length) {
+        out.className = "hint ok";
+        out.textContent = "Tìm thấy " + scannedModels.length +
+          " model. Chọn trong danh sách rồi bấm Chat/STT/TTS/Vision, hoặc gõ trực tiếp vào ô model.";
+      } else {
+        out.className = "hint err";
+        out.textContent = "API không trả về model nào — bạn vẫn có thể nhập tên model thủ công.";
+      }
+    } else {
+      out.className = "hint err";
+      out.textContent = "Lỗi quét model: " + (r.detail || "không rõ");
+    }
+  } catch (e) {
+    out.className = "hint err";
+    out.textContent = "Lỗi quét model: " + e.message;
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+document.querySelectorAll("[data-use-model]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const model = $("modelSelect").value;
+    if (!model) {
+      toast("Chọn một model trong danh sách trước", 3000, "error");
+      return;
+    }
+    const target = btn.dataset.useModel;
+    const input = $(target);
+    if (!input) return;
+    input.value = model;
+    const check = $(target + "Check");
+    if (check) { check.className = "hint"; check.textContent = ""; }
+    const label = { chatModel: "Chat", sttModel: "STT", ttsModel: "TTS", visionModel: "Vision" }[target] || target;
+    toast("Đã chọn " + model + " cho " + label + " — bấm Lưu cấu hình để áp dụng", 3800);
+  });
+});
+
+async function checkApiModel(kind, btn) {
+  const meta = MODEL_CHECK_FIELDS[kind];
+  if (!meta) return;
+  const out = $(meta.result);
+  let model = $(meta.input).value.trim();
+  const usingChatFallback = kind === "vision" && !model;
+  if (usingChatFallback) model = $("chatModel").value.trim();
+  if (!model) {
+    out.className = "hint err";
+    out.textContent = kind === "vision"
+      ? "Chưa có model chat để dùng cho vision"
+      : "Chưa nhập model";
+    return;
+  }
+  btn.disabled = true;
+  out.className = "hint";
+  out.textContent = "đang kiểm tra…";
+  try {
+    const r = await api("/api/models/check", {
+      method: "POST",
+      body: JSON.stringify({
+        kind: kind,
+        model: model,
+        base_url: $("baseUrl").value.trim(),
+        api_key: $("apiKey").value.trim(),
+        voice: $("ttsVoice").value,
+      }),
+    });
+    if (r.ok) {
+      out.className = "hint ok";
+      out.textContent = "OK — " + (r.detail || "model hoạt động") +
+        (usingChatFallback ? " (đang dùng model chat)" : "");
+    } else {
+      out.className = "hint err";
+      out.textContent = "Lỗi: " + (r.detail || "không kiểm tra được model");
+    }
+  } catch (e) {
+    out.className = "hint err";
+    out.textContent = "Lỗi: " + e.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+document.querySelectorAll("[data-check-model]").forEach((btn) => {
+  btn.addEventListener("click", () => checkApiModel(btn.dataset.checkModel, btn));
 });
 
 function fill(cfg) {

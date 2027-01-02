@@ -609,9 +609,9 @@ def test_version_bumped_and_docs_mention_check_libs():
     import vat
 
     root = Path(__file__).resolve().parents[1]
-    assert vat.__version__ == "0.7.1"
-    assert 'version = "0.7.1"' in (root / "pyproject.toml").read_text(encoding="utf-8")
+    assert vat.__version__ == "0.8.0"
+    assert 'version = "0.8.0"' in (root / "pyproject.toml").read_text(encoding="utf-8")
     html = (root / "src" / "vat" / "ui" / "static" / "index.html").read_text(encoding="utf-8")
-    assert "May v0.7.1" in html
+    assert "May v0.8.0" in html
     assert "--check-libs" in (root / "README.md").read_text(encoding="utf-8")
     assert "--check-libs" in (root / "HUONG-DAN.md").read_text(encoding="utf-8")

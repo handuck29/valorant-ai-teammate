@@ -7,7 +7,7 @@ chỉ trả lời khi bạn gọi tên, và **luôn tự nhận mình là AI**.
 
 ## 1. Cài trước (5 phút)
 
-May bản v0.7.1 **tự cài** những thứ còn thiếu ở lần chạy đầu: WebView2 Runtime (cửa sổ app)
+May bản v0.8.0 **tự cài** những thứ còn thiếu ở lần chạy đầu: WebView2 Runtime (cửa sổ app)
 và VB-Audio Virtual Cable (mic ảo). Bạn chỉ cần mạng và bấm **Yes** khi Windows hỏi quyền Admin (UAC).
 Nếu muốn cài tay trước (hoặc máy quán net không có quyền Admin):
 
@@ -50,15 +50,28 @@ Nếu muốn cài tay trước (hoặc máy quán net không có quyền Admin):
    - **Base URL**: ví dụ `https://api.openai.com/v1`, `https://api.groq.com/openai/v1`,
      `https://openrouter.ai/api/v1`… (bất kỳ API tương thích OpenAI)
    - **API key**: dán key của bạn
-   - **Model chat / STT / TTS**: tên model nhà cung cấp của bạn hỗ trợ
+   - **Model chat / STT / TTS**: tên model nhà cung cấp của bạn hỗ trợ — hoặc bấm **Quét model
+     từ API** để lấy danh sách (xem bước 4)
    - **Giọng nói**: nữ `vi-VN-HoaiMyNeural` (mặc định) hoặc nam `vi-VN-NamMinhNeural`
    > Bản `.exe` không kèm `faster-whisper`: để May **nghe** được, API cần có endpoint STT
    > (`/audio/transcriptions` — vd OpenAI, Groq). Thiếu STT, May báo "Không nghe được…" **một
    > lần** kèm gợi ý đổi provider, không lặp lại mỗi câu và không bảo chạy pip.
-4. Bấm **Kiểm tra kết nối** → thấy OK thì bấm **Lưu cấu hình**.
-5. Điền **tên nhân vật** đang chơi (vd `Jett`), **nickname** của bạn, **tên đồng đội**
+4. **Quét & chọn model (không cần lưu trước):** bấm **Quét model từ API** — May đọc `GET /models`
+   bằng Base URL + API key vừa nhập và hiện danh sách kèm ô **Lọc model**. Chọn một model rồi
+   bấm **Chat / STT / TTS / Vision** để điền vào ô tương ứng (ô Vision nằm ở mục **Xem màn hình
+   on-demand**); vẫn có thể gõ tay tên model. API không có endpoint `/models` (báo 404) thì May
+   nói rõ và bạn nhập tên model thủ công như trước.
+5. **Kiểm tra model:** bấm **Kiểm tra model** cạnh từng ô Chat / STT / TTS / Vision để May gửi
+   một request rất nhỏ xác nhận model dùng được với đúng vai trò: chat trả lời thử (tối đa 8
+   token), vision đọc 1 ảnh trắng nhỏ, STT nhận 0,5 giây im lặng (multipart WAV), TTS tạo thử
+   "Xin chào" bằng **Giọng nói** đang chọn. Kết quả hiện **OK kèm thời gian phản hồi** hoặc lỗi
+   cụ thể (401/403/404/429, model không nhận ảnh, sai voice, thiếu endpoint…). Thao tác này
+   không tự lưu cấu hình và không hiện lại API key.
+6. Hài lòng với các model → bấm **Lưu cấu hình**. Nút **Kiểm tra kết nối** vẫn dùng để lưu cấu
+   hình hiện tại rồi thử toàn bộ provider (chat/STT/TTS).
+7. Điền **tên nhân vật** đang chơi (vd `Jett`), **nickname** của bạn, **tên đồng đội**
    (mỗi dòng một tên) để May gọi đúng tên.
-6. Bấm **Bắt đầu trận** — May sẽ chào và tự giới thiệu là AI.
+8. Bấm **Bắt đầu trận** — May sẽ chào và tự giới thiệu là AI.
 
 Từ giờ chỉ cần gọi **"ê May …"** trong voice chat.
 
@@ -67,6 +80,8 @@ Từ giờ chỉ cần gọi **"ê May …"** trong voice chat.
 | Việc | Cách làm |
 |---|---|
 | May trả lời | Gọi tên: "ê May vào A đi", "May ơi xin chào" |
+| Không nhớ API có những model nào | Trang **API** → **Quét model từ API** → chọn model trong danh sách → bấm **Chat / STT / TTS / Vision** → **Lưu cấu hình** |
+| Muốn chắc model dùng được trước khi vào trận | Bấm **Kiểm tra model** cạnh ô Chat / STT / TTS / Vision (gửi request rất nhỏ, có thể tốn vài token) |
 | May ngừng nói ngay | Nói chen vào (barge-in) hoặc bấm **Tắt tiếng May** |
 | Mic bạn bị lỗi / muốn tắt May tạm | Bấm **Bypass mic** — mic đi thẳng, không qua May |
 | Sang round mới | Bấm **Round mới** (reset hạn mức nói) |
@@ -101,6 +116,11 @@ Từ giờ chỉ cần gọi **"ê May …"** trong voice chat.
 | "Không tìm thấy VB-Audio Virtual Cable" | Chưa cài VB-Cable. Vào **Thiết lập** → cài **VB-Audio Virtual Cable** (bấm Yes khi UAC hỏi), hoặc để `Tự động`/`Chỉ tai nghe` vẫn chạy được; muốn nói vào voice chat thì cài VB-Cable |
 | Chế độ tai nghe: đồng đội không nghe May | Đúng thiết kế — quán net không có VB-Cable. May nói vào tai bạn, bạn nhắc lại; hoặc cài VB-Cable (cần admin) |
 | "Chưa có API key" | Nhập key trong dashboard → **Lưu cấu hình** |
+| Quét model báo 404 / "không có endpoint /models" | API không hỗ trợ liệt kê model — vẫn nhập tên model thủ công vào ô Chat / STT / TTS / Vision (xem trang Models của nhà cung cấp) rồi **Lưu cấu hình** |
+| Kiểm tra model báo 401 / 403 | API key sai, hết hạn hoặc không có quyền dùng endpoint/model đó — sửa key/quyền trong dashboard rồi kiểm tra lại |
+| Kiểm tra model chat/vision báo 400 / 404 / 422 | Sai tên model hoặc model không nhận ảnh — chọn model khác trong danh sách đã quét; với ảnh hãy điền **Model vision** đọc được ảnh (mục 11) |
+| Kiểm tra model STT/TTS báo không hỗ trợ endpoint | Provider thiếu `/audio/transcriptions` hoặc `/audio/speech` — May vẫn tự dùng TTS/STT dự phòng khi chơi; cần chất lượng API thì đổi provider có endpoint đó (vd OpenAI, Groq) |
+| Kiểm tra model TTS báo 400 / 404 / 422 | Sai tên model hoặc **Giọng nói** không hợp lệ với model đó — thử voice API khác (vd `alloy`) hoặc model khác |
 | App báo "thiếu thư viện" / "Không nghe được…" | Chạy `MayValorant.exe --check-libs` trong **cmd** rồi gửi toàn bộ output khi báo lỗi. Bản `.exe` không dùng pip; hay gặp nhất là provider API thiếu STT → dùng provider có `/audio/transcriptions` (OpenAI, Groq…). Lỗi giờ chỉ hiện **1 lần** và tự xoá khi chạy lại được |
 | "Mất CABLE Input — mic hiện không tới đồng đội" | VB-Cable bị treo: tắt May, khởi động lại máy, chạy lại |
 | May không nghe thấy gì | Valorant phải phát ra loa mặc định; kiểm tra **Output Device** trong game |
@@ -237,6 +257,8 @@ Bật trong dashboard, mục **"Xem màn hình on-demand (thử nghiệm)"**:
 - **Cho May xem màn hình khi bạn gọi** (mặc định **tắt**).
 - **Model vision**: để trống = dùng **Model chat** (chỉ để trống nếu model đó đọc được ảnh);
   hoặc nhập tên model có vision của nhà cung cấp bạn dùng (vd `gpt-4.1-mini`, `gpt-4o`…).
+  Ô này cũng nhận gợi ý từ danh sách **Quét model từ API**; bấm **Kiểm tra model** ngay dưới ô
+  để gửi thử 1 ảnh trắng nhỏ, chắc model thật sự đọc được ảnh trước khi bật xem màn hình.
 - **Chi tiết ảnh**: `auto` / `low` (rẻ, thô) / `high` (chi tiết).
 - **Cạnh dài tối đa** (mặc định 1280 px), **Chất lượng JPEG** (mặc định 80),
   **Cooldown** (giây, mặc định 5), **Tối đa lần / trận** (mặc định 20, `0` = không giới hạn).

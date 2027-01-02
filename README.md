@@ -4,7 +4,23 @@ App Windows nhỏ chạy cạnh Valorant: nghe voice chat của đội, lắng n
 (hoặc tên nhân vật, nickname của bạn), trả lời bằng giọng tiếng Việt phát thẳng qua mic ảo.
 May **luôn tự nhận mình là AI**.
 
-**Mới ở v0.7.1 — thôi “liên tục báo thiếu thư viện” khi dùng bản .exe (nhất là quán net)**
+**Mới ở v0.8.0 — quét, chọn và kiểm tra model ngay trên dashboard**
+- **Quét model từ API:** nút **Quét model từ API** đọc `GET /models` bằng Base URL + API key
+  đang nhập trên form (chưa cần lưu). Kết quả hiện trong danh sách có ô lọc và bộ đếm; API
+  không có `/models` (404) được báo rõ để nhập tên model thủ công như cũ.
+- **Chọn model theo vai trò:** chọn một model trong danh sách rồi bấm **Chat / STT / TTS /
+  Vision** để điền vào ô tương ứng; các ô model cũng có gợi ý autocomplete từ danh sách đã
+  quét và vẫn gõ tay được. Bấm **Lưu cấu hình** để áp dụng.
+- **Kiểm tra từng model:** mỗi ô Chat / STT / TTS (trang API) và Vision có nút **Kiểm tra
+  model** — gửi một request rất nhỏ để chắc model dùng được với đúng vai trò: chat hỏi 8 token,
+  vision gửi 1 ảnh trắng nhỏ, STT gửi 0,5 giây im lặng, TTS đọc thử “Xin chào” với giọng đang
+  chọn. Báo OK kèm thời gian phản hồi hoặc lỗi cụ thể (401/403/404/429, model không nhận ảnh,
+  sai voice, thiếu endpoint…); không tự lưu cấu hình và không lộ API key.
+- **API mới:** `POST /api/models` (quét) và `POST /api/models/check` (kiểm tra một model);
+  khi mở LAN vẫn cần token như mọi request ghi khác. `POST /api/check` giữ nguyên cho nút
+  **Kiểm tra kết nối**.
+
+**Ở v0.7.1 — thôi “liên tục báo thiếu thư viện” khi dùng bản .exe (nhất là quán net)**
 - **Không spam lỗi:** lỗi STT/TTS giống hệt nhau chỉ hiện **một lần** trên dashboard (trước đây
   một dòng mỗi câu nói/trả lời), và tự xoá ngay khi thành phần đó chạy lại được. Lỗi của
   nguồn này không xoá nhầm lỗi của nguồn khác.
@@ -158,7 +174,9 @@ pip install -e ".[windows]"
    Hoặc dùng `scripts\run.bat`.
 3. Cửa sổ ứng dụng **May — Valorant** tự mở (không cần trình duyệt). Lần đầu chạy, May tự tạo
    `config.toml`/`persona.md` và tự cài WebView2/VB-Cable còn thiếu (có thể hỏi quyền Admin/UAC).
-   Trong cửa sổ, nhập Base URL, API key, chọn model, bấm **Kiểm tra kết nối** rồi **Lưu cấu hình**.
+   Trong cửa sổ, nhập Base URL, API key, bấm **Quét model từ API** → chọn model cho Chat /
+   STT / TTS / Vision → bấm **Kiểm tra model** cạnh từng ô (và **Kiểm tra kết nối** nếu muốn
+   thử toàn bộ provider) rồi **Lưu cấu hình**.
    Muốn mở bằng trình duyệt: `python -m vat --browser`; tắt tự cài: `--no-auto-setup`.
 4. Nhập tên nhân vật đang chơi, nickname của bạn, tên đồng đội (nếu muốn May gọi tên).
 5. Bấm **Bắt đầu trận** để May chào và tự giới thiệu. Gọi "ê May …" để May trả lời.
@@ -234,7 +252,7 @@ Muốn thử không cần âm thanh: `python -m vat --offline` (gõ chữ như �
 src/vat/             # mã nguồn
 src/vat/audio/       # loopback, mic, VAD, mixer, echo guard, watchdog, auto-PTT
 src/vat/pipeline/    # gate, identity guard, brain, relay, session, orchestrator, STT/TTS
-src/vat/providers/   # OpenAI-compatible client (chat + vision) + fake provider cho test
+src/vat/providers/   # OpenAI-compatible client (chat + vision + quét/kiểm tra model) + fake provider cho test
 src/vat/vision/      # xem màn hình on-demand: intent, capture (DXcam→mss), prompt, limiter
 src/vat/control/     # điều khiển máy: quyền RAM, danh sách trắng, agent thị giác, planner, file workspace, intent, desktop, service
 src/vat/memory.py    # bộ nhớ dài hạn cục bộ: lọc bí mật, giới hạn, trích ghi nhớ sau mỗi lượt

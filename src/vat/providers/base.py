@@ -21,6 +21,15 @@ class ProviderStatus:
     detail: str = ""
 
 
+@dataclass
+class ModelCheckResult:
+    """Result of a tiny live API call against one selected model."""
+
+    ok: bool
+    detail: str = ""
+    latency_ms: int = 0
+
+
 class Provider(Protocol):
     def check(self) -> ProviderStatus: ...
 
