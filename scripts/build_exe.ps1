@@ -40,6 +40,8 @@ Write-Host ""
 Write-Host "Kiểm tra nhanh bản .exe..."
 & .\dist\MayValorant.exe --check-desktop
 if ($LASTEXITCODE -ne 0) { throw "MayValorant.exe --check-desktop lỗi: $LASTEXITCODE" }
+& .\dist\MayValorant.exe --check-libs
+if ($LASTEXITCODE -ne 0) { throw "MayValorant.exe --check-libs lỗi: $LASTEXITCODE" }
 
 Write-Host ""
 Write-Host "Xong: dist\MayValorant.exe"

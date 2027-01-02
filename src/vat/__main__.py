@@ -77,10 +77,20 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
     state.engine = pick_engines(status)
     state.provider_factory = lambda c: build_provider(c).check()
 
-    def report_error(message: str) -> None:
-        state.note_error(message)
+    def report_component_error(source: str):
+        def _report(message: str) -> None:
+            state.note_error(message, source=source)
 
-    stt = STTEngine(providers, on_error=report_error)
+        return _report
+
+    def report_component_recovered(source: str) -> None:
+        state.clear_error(source=source)
+
+    stt = STTEngine(
+        providers,
+        on_error=report_component_error("stt"),
+        on_recovered=lambda: report_component_recovered("stt"),
+    )
     tts = TTSEngine(providers, voice=cfg.api.tts_voice)
     persona = load_persona()
     ai_name = cfg.may.name.capitalize()
@@ -178,7 +188,12 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
     player = VoicePlayer(sample_rate=sample_rate, block=block)
     state.audio_status = "cable" if cable_mode else "speakers"
 
-    worker = TTSWorker(tts, player, on_failed=report_error)
+    worker = TTSWorker(
+        tts,
+        player,
+        on_failed=report_component_error("tts"),
+        on_recovered=lambda: report_component_recovered("tts"),
+    )
     worker.start()
 
     ptt = None
@@ -191,7 +206,7 @@ def _run_audio(cfg: AppConfig, state: AppState, stop: threading.Event) -> None: 
             ptt = PttController(
                 WindowsPttBackend(),
                 lambda: state.config.ptt,
-                on_error=report_error,
+                on_error=report_component_error("ptt"),
             )
         except Exception as exc:  # noqa: BLE001 - optional helper
             ptt = None
@@ -757,6 +772,15 @@ def _open_url_for_user(base_url: str, cfg: AppConfig) -> str:
     return base_url
 
 
+def _run_check_libs() -> int:
+    """Import thử các thư viện đi kèm để chẩn đoán lỗi thiếu thư viện/DLL."""
+    from vat import diagnostics
+
+    checks = diagnostics.run_library_checks()
+    print(diagnostics.format_report(checks))
+    return 2 if any(c.status == diagnostics.FAIL_STATUS for c in checks) else 0
+
+
 def _run_check_desktop() -> int:
     """Smoke test cho cửa sổ ứng dụng: pywebview + WebView2 + thư mục dữ liệu."""
     from vat import desktop
@@ -765,11 +789,17 @@ def _run_check_desktop() -> int:
     print(f"Hệ điều hành: {'Windows' if windows else sys.platform}")
     mod = desktop.webview_module()
     if mod is None:
-        print(
-            "pywebview: thiếu — bản .exe đã kèm sẵn; chạy mã nguồn thì cài "
-            'pip install -e ".[windows]".',
-            file=sys.stderr,
-        )
+        if paths.is_frozen():
+            msg = (
+                "pywebview: thiếu hoặc không nạp được trong bản .exe — hãy tải lại "
+                "MayValorant.exe; nếu vẫn lỗi, chạy MayValorant.exe --check-libs trong cmd."
+            )
+        else:
+            msg = (
+                "pywebview: thiếu — bản .exe đã kèm sẵn; chạy mã nguồn thì cài "
+                'pip install -e ".[windows]".'
+            )
+        print(msg, file=sys.stderr)
         return 2
     print(f"pywebview: OK ({getattr(mod, '__version__', '?')})")
     if windows:
@@ -794,10 +824,17 @@ def _run_audio_main(cfg: AppConfig, state: AppState, stop: threading.Event) -> i
         _run_audio(cfg, state, stop)
     except DeviceError as exc:
         print(f"Lỗi thiết bị âm thanh: {exc}", file=sys.stderr)
-        print(
-            "Gợi ý: chạy 'python -m vat --check' để kiểm tra, hoặc thêm --offline để gõ chữ.",
-            file=sys.stderr,
-        )
+        if paths.is_frozen():
+            hint = (
+                "Gợi ý: chạy 'MayValorant.exe --check-libs' (hoặc --check) trong cmd "
+                "để kiểm tra, hoặc thêm --offline để gõ chữ."
+            )
+        else:
+            hint = (
+                "Gợi ý: chạy 'python -m vat --check' để kiểm tra, "
+                "hoặc thêm --offline để gõ chữ."
+            )
+        print(hint, file=sys.stderr)
         return 2
     except ProviderError as exc:
         print(f"Lỗi API: {exc}", file=sys.stderr)
@@ -942,6 +979,11 @@ def main(argv: list[str] | None = None) -> int:
         help="không tự tạo config/persona hay tự cài WebView2/VB-Cable khi thiếu",
     )
     parser.add_argument(
+        "--check-libs",
+        action="store_true",
+        help="kiểm tra các thư viện đi kèm (âm thanh, TTS, chụp màn hình) rồi thoát",
+    )
+    parser.add_argument(
         "--check-desktop",
         action="store_true",
         help="kiểm tra cửa sổ ứng dụng (pywebview/WebView2) rồi thoát",
@@ -962,6 +1004,9 @@ def main(argv: list[str] | None = None) -> int:
         help="kiểm tra cửa sổ foreground / SendInput cho tự giữ phím PTT",
     )
     args = parser.parse_args(argv)
+
+    if args.check_libs:
+        return _run_check_libs()
 
     if args.check_screen:
         return _run_check_screen()

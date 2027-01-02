@@ -427,7 +427,7 @@
     </nav>
     <div class="sidebar-foot">
       <div class="foot-card">
-        <div class="foot-title">May v0.7.0 · cửa sổ ứng dụng</div>
+        <div class="foot-title">May v0.7.1 · cửa sổ ứng dụng</div>
         <div class="foot-sub">Chạy cục bộ trên máy bạn. Không đọc bộ nhớ game, không tự ngắm bắn.</div>
       </div>
     </div>
@@ -1128,6 +1128,10 @@ function renderSetup(data) {
   setupState = data;
   const items = data.items || [];
   const missing = items.filter((i) => i.status === "missing" || i.status === "error");
+  // Optional extras (VB-Cable at a net cafe, shortcuts, ...) must not nag
+  // forever with a badge/banner. Only required items, the API key, or broken
+  // bundled components (status "error") need attention.
+  const attention = missing.filter((i) => i.required || i.status === "error" || i.id === "api_key");
   const requiredMissing = data.missing_required || [];
   const job = data.job || {};
   const running = !!job.running;
@@ -1135,15 +1139,17 @@ function renderSetup(data) {
 
   const navCount = $("setupNavCount");
   if (navCount) {
-    navCount.hidden = !missing.length;
-    navCount.textContent = String(missing.length);
+    navCount.hidden = !attention.length;
+    navCount.textContent = String(attention.length);
   }
 
   const summary = $("setupSummary");
   if (running) {
     summary.textContent = "Đang cài đặt — bạn có thể để May tự làm, xong sẽ báo ngay.";
+  } else if (attention.length) {
+    summary.textContent = attention.length + " mục cần xử lý · " + okCount + "/" + items.length + " mục đã sẵn sàng.";
   } else if (missing.length) {
-    summary.textContent = missing.length + " mục cần xử lý · " + okCount + "/" + items.length + " mục đã sẵn sàng.";
+    summary.textContent = "Mục bắt buộc đã sẵn sàng · " + missing.length + " mục tùy chọn chưa có (không bắt buộc).";
   } else {
     summary.textContent = "Tất cả " + items.length + " mục đã sẵn sàng — May chạy bình thường.";
   }
@@ -1212,10 +1218,10 @@ function renderSetup(data) {
       $("setupBannerTitle").textContent = "Đang cài đặt";
       $("setupBannerText").textContent = job.progress || "May đang tự cài những mục còn thiếu…";
       $("setupBannerBtn").textContent = "Xem tiến trình";
-    } else if (missing.length) {
+    } else if (attention.length) {
       banner.hidden = false;
-      $("setupBannerTitle").textContent = requiredMissing.length ? "Còn thiếu mục bắt buộc" : "Còn mục nên hoàn tất";
-      $("setupBannerText").textContent = missing.map((i) => i.label).join(" · ");
+      $("setupBannerTitle").textContent = requiredMissing.length ? "Còn thiếu mục bắt buộc" : "Cần xử lý";
+      $("setupBannerText").textContent = attention.map((i) => i.label).join(" · ");
       $("setupBannerBtn").textContent = "Mở thiết lập";
     } else {
       banner.hidden = true;

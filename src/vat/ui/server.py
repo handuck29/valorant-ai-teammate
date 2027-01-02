@@ -47,6 +47,7 @@ class AppState:
     provider_factory: object | None = None
     match: dict = field(default_factory=_fresh_match)
     last_error: str = ""
+    last_error_source: str = ""
     overlay_status: str = ""
     draw_clear_pending: bool = False
     control: ControlService | None = None
@@ -60,11 +61,19 @@ class AppState:
     first_run: bool = False
 
     def note_error(self, message: str, *, source: str = "") -> None:
-        """Show a failure on the dashboard instead of only in the log file."""
+        """Show a failure on the dashboard instead of only in the log file.
+
+        Repeating the same error while it is still active must not append a
+        new transcript row every utterance/reply (game audio triggers STT
+        constantly, so a missing fallback used to flood the dashboard).
+        """
         text = (message or "").strip()
         if not text:
             return
+        if text == self.last_error:
+            return
         self.last_error = text
+        self.last_error_source = source
         self.transcript.append(
             {
                 "ts": time.strftime("%H:%M:%S"),
@@ -75,6 +84,19 @@ class AppState:
             }
         )
         del self.transcript[:-200]
+
+    def clear_error(self, *, source: str = "") -> None:
+        """Clear the active error badge after a component recovers.
+
+        With ``source`` set, only clear failures attributed to that component so
+        a successful STT does not hide an unrelated TTS/audio error.
+        """
+        if not self.last_error:
+            return
+        if source and self.last_error_source != source:
+            return
+        self.last_error = ""
+        self.last_error_source = ""
 
 
 def _config_to_public(cfg: AppConfig) -> dict:

@@ -64,6 +64,10 @@ jobs:
           # Verifies the desktop window stack (pywebview + WebView2 bridge + bundled assets).
           & .\dist\MayValorant.exe --check-desktop | Out-Host
           if ($LASTEXITCODE -ne 0) { throw "exe --check-desktop failed: $LASTEXITCODE" }
+          # Verifies every bundled library imports (audio, edge-tts, bundled ffmpeg,
+          # screen capture, pywebview, tkinter) and reports OK with exit 0.
+          & .\dist\MayValorant.exe --check-libs | Out-Host
+          if ($LASTEXITCODE -ne 0) { throw "exe --check-libs failed: $LASTEXITCODE" }
           # Verifies Tkinter/Tcl/Tk and the overlay window are really bundled.
           & .\dist\MayValorant.exe --check-overlay | Out-Host
           if ($LASTEXITCODE -ne 0) { throw "exe --check-overlay failed: $LASTEXITCODE" }

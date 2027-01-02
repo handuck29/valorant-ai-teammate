@@ -545,20 +545,34 @@ def shortcuts_present(
 # ---------------------------------------------------------------------------
 # Checklist trạng thái
 # ---------------------------------------------------------------------------
-def check_tts_fallback(*, ffmpeg_lookup=None, edge_spec=None) -> tuple[bool, str]:
+def check_tts_fallback(
+    *, ffmpeg_lookup=None, edge_spec=None, frozen: bool | None = None
+) -> tuple[bool, str]:
+    if frozen is None:
+        frozen = paths.is_frozen()
+    ffmpeg_detail = ""
     if ffmpeg_lookup is None:
-        from vat.pipeline.tts import ffmpeg_path
+        try:
+            from vat.pipeline.tts import ffmpeg_diagnostic
 
-        ffmpeg_lookup = ffmpeg_path
-    try:
-        ffmpeg_ok = bool(ffmpeg_lookup())
-    except Exception:  # noqa: BLE001
-        ffmpeg_ok = False
+            exe, ffmpeg_detail = ffmpeg_diagnostic()
+            ffmpeg_ok = bool(exe)
+        except Exception as exc:  # noqa: BLE001
+            ffmpeg_ok = False
+            ffmpeg_detail = f"{type(exc).__name__}: {exc}"
+    else:
+        try:
+            ffmpeg_ok = bool(ffmpeg_lookup())
+        except Exception as exc:  # noqa: BLE001
+            ffmpeg_ok = False
+            ffmpeg_detail = f"{type(exc).__name__}: {exc}"
+    edge_detail = ""
     if edge_spec is None:
         try:
             edge_ok = importlib.util.find_spec("edge_tts") is not None
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
             edge_ok = False
+            edge_detail = f"{type(exc).__name__}: {exc}"
     else:
         edge_ok = bool(edge_spec)
     missing = []
@@ -568,7 +582,24 @@ def check_tts_fallback(*, ffmpeg_lookup=None, edge_spec=None) -> tuple[bool, str
         missing.append("edge-tts")
     if not missing:
         return True, "ffmpeg + edge-tts sẵn sàng (giọng dự phòng miễn phí)."
-    return False, "Thiếu " + ", ".join(missing) + " (bản .exe đã kèm sẵn)."
+    details = "; ".join(d for d in (ffmpeg_detail, edge_detail) if d)
+    if frozen:
+        text = (
+            "Bản .exe thiếu hoặc không nạp được thành phần giọng đọc dự phòng ("
+            + ", ".join(missing)
+            + ") — tải lại MayValorant.exe"
+        )
+        if details:
+            text += f". Chi tiết: {details}"
+        return False, text + "."
+    text = (
+        "Thiếu "
+        + ", ".join(missing)
+        + ' — bản mã nguồn cài: pip install -e ".[bundle]".'
+    )
+    if details:
+        text += f" Chi tiết: {details}"
+    return False, text
 
 
 def _setup_items(
@@ -682,18 +713,21 @@ def _setup_items(
         )
 
     # Micro: cần có ít nhất 1 thiết bị thu để May nghe bạn/đồng đội.
+    backend_error = ""
     try:
         mics = list(list_inputs() or []) if list_inputs is not None else None
         if mics is None:
-            from vat.audio.devices import list_input_devices
+            from vat.audio.devices import audio_backend_error, list_input_devices
 
             mics = list(list_input_devices() or [])
+            backend_error = audio_backend_error()
         mic_ok = len(mics) > 0
-        mic_detail = (
-            f"Thấy {len(mics)} thiết bị thu (vd {mics[0]})."
-            if mic_ok
-            else "Chưa thấy micro — cắm micro/tai nghe rồi bấm Kiểm tra lại."
-        )
+        if mic_ok:
+            mic_detail = f"Thấy {len(mics)} thiết bị thu (vd {mics[0]})."
+        elif backend_error:
+            mic_detail = backend_error
+        else:
+            mic_detail = "Chưa thấy micro — cắm micro/tai nghe rồi bấm Kiểm tra lại."
     except Exception as exc:  # noqa: BLE001
         mic_ok, mic_detail = False, f"Không đọc được thiết bị thu: {exc}"
     items.append(
@@ -701,25 +735,30 @@ def _setup_items(
             id="microphone",
             label="Micro / tai nghe",
             detail=mic_detail,
-            status=OK if mic_ok else MISSING,
+            status=OK if mic_ok else (ERROR if backend_error else MISSING),
             required=True,
             can_install=False,
             hint="Cắm micro hoặc tai nghe có mic vào máy.",
         )
     )
 
+    frozen = paths.is_frozen() if frozen is None else bool(frozen)
     tts_ok, tts_detail = check_tts_fallback(
-        ffmpeg_lookup=ffmpeg_lookup, edge_spec=edge_spec
+        ffmpeg_lookup=ffmpeg_lookup, edge_spec=edge_spec, frozen=frozen
     )
     items.append(
         SetupItem(
             id="tts",
             label="Giọng đọc dự phòng (ffmpeg + edge-tts)",
             detail=tts_detail,
-            status=OK if tts_ok else MISSING,
+            status=OK if tts_ok else (ERROR if frozen else MISSING),
             required=False,
             can_install=False,
-            hint="Có sẵn trong bản .exe; bản chạy mã nguồn cài pip install -e .[bundle].",
+            hint=(
+                "Bản .exe đã kèm sẵn; bản mã nguồn cài pip install -e \".[bundle]\"."
+                if not frozen
+                else "Bản .exe đã kèm sẵn thành phần này."
+            ),
         )
     )
 
@@ -740,7 +779,6 @@ def _setup_items(
         )
     )
 
-    frozen = paths.is_frozen() if frozen is None else bool(frozen)
     if windows and frozen:
         if shortcut_ok is None:
             shortcut_ok = shortcuts_present(platform=plat, frozen=frozen)

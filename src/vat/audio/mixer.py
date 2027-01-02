@@ -76,12 +76,22 @@ class CableOutput:
 
     def start(self) -> None:
         from vat.audio.devices import DeviceError
+        from vat.deps import describe_import_failure
 
         try:
             import sounddevice as sd
         except Exception as exc:
             raise DeviceError(
-                "Thiếu sounddevice. Chạy: pip install -e \".[windows]\""
+                describe_import_failure(
+                    "sounddevice (PortAudio)",
+                    exc,
+                    purpose="phát âm thanh ra loa/tai nghe",
+                    install_hint='pip install -e ".[windows]"',
+                    frozen_hint=(
+                        "Bản .exe thiếu hoặc không nạp được sounddevice/PortAudio "
+                        "để phát âm thanh"
+                    ),
+                )
             ) from exc
 
         rate = self.sample_rate

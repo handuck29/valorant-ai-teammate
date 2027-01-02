@@ -123,17 +123,20 @@ class TTSWorker:
         *,
         on_started: Callable[[], None] | None = None,
         on_failed: Callable[[str], None] | None = None,
+        on_recovered: Callable[[], None] | None = None,
     ) -> None:
         self.tts = tts
         self.player = player
         self.on_started = on_started
         self.on_failed = on_failed
-        self._pending: list[str] = []
+        self.on_recovered = on_recovered
+        self._pending: list[tuple[int, str]] = []
         self._lock = threading.Lock()
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._gen = 0
+        self._last_error = ""
 
     @property
     def alive(self) -> bool:
@@ -186,6 +189,7 @@ class TTSWorker:
                 stale = gen != self._gen
             if stale or not audio:
                 continue
+            self._note_ok()
             if self.on_started is not None:
                 self.on_started()
             self.player.enqueue_pcm16(audio, src_rate=24000)
@@ -197,5 +201,18 @@ class TTSWorker:
         return None
 
     def _report(self, exc: Exception) -> None:
+        # Deduplicate repeated identical TTS failures (one row per streak, not
+        # one per reply) so a missing fallback does not flood the dashboard.
+        message = str(exc) or type(exc).__name__
+        if message == self._last_error:
+            return
+        self._last_error = message
         if self.on_failed is not None:
-            self.on_failed(str(exc))
+            self.on_failed(message)
+
+    def _note_ok(self) -> None:
+        if not self._last_error:
+            return
+        self._last_error = ""
+        if self.on_recovered is not None:
+            self.on_recovered()

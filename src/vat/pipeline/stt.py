@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Callable
 
+from vat import paths
 from vat.providers.base import Provider, ProviderError
 from vat.types import Transcript
 from vat.util.text import clean_for_speech, strip_diacritics
@@ -38,10 +39,13 @@ class STTEngine:
         *,
         prompt: str = STT_PROMPT,
         on_error: Callable[[str], None] | None = None,
+        on_recovered: Callable[[], None] | None = None,
     ) -> None:
         self.provider = provider
         self.prompt = prompt
         self.on_error = on_error
+        self.on_recovered = on_recovered
+        self._last_error = ""
 
     def transcribe(self, pcm: bytes, *, source: str, language: str = "vi") -> Transcript | None:
         """Speech to text. Returns None for empty audio or known hallucinations."""
@@ -51,8 +55,9 @@ class STTEngine:
             transcript = self.provider.transcribe(pcm, language=language, prompt=self.prompt)
         except ProviderError as exc:
             log.warning("STT API lỗi, chuyển dự phòng cục bộ: %s", exc)
-            return self._local(pcm, source=source, language=language)
+            return self._local(pcm, source=source, language=language, api_error=exc)
 
+        self._note_ok()
         return self._accept(transcript, source=source)
 
     def _accept(self, transcript: Transcript, *, source: str) -> Transcript | None:
@@ -72,18 +77,52 @@ class STTEngine:
             source=source,
         )
 
-    def _local(self, pcm: bytes, *, source: str, language: str) -> Transcript | None:
+    def _local(
+        self,
+        pcm: bytes,
+        *,
+        source: str,
+        language: str,
+        api_error: Exception | None = None,
+    ) -> Transcript | None:
         try:
             text = _local_transcribe(pcm, language=language)
         except Exception as exc:  # noqa: BLE001 - fallback must never crash the loop
             log.warning("STT cục bộ không khả dụng: %s", exc)
-            if self.on_error is not None:
-                self.on_error(
-                    "Không nghe được: API thiếu STT và bản cục bộ lỗi "
-                    f"({exc}). Cài: pip install faster-whisper"
-                )
+            self._note_error(_stt_failure_message(exc, api_error=api_error))
             return None
+        self._note_ok()
         return self._accept(Transcript(text=text, language=language, source=source), source=source)
+
+    def _note_error(self, message: str) -> None:
+        # One row per failure streak, not one per utterance (game audio keeps
+        # triggering VAD, so a missing STT used to spam the dashboard forever).
+        if message == self._last_error:
+            return
+        self._last_error = message
+        if self.on_error is not None:
+            self.on_error(message)
+
+    def _note_ok(self) -> None:
+        if not self._last_error:
+            return
+        self._last_error = ""
+        if self.on_recovered is not None:
+            self.on_recovered()
+
+
+def _stt_failure_message(exc: Exception, *, api_error: Exception | None = None) -> str:
+    if paths.is_frozen():
+        api = f" ({api_error})" if api_error is not None else ""
+        return (
+            f"Không nghe được: API chưa nhận giọng nói{api} và bản .exe không kèm "
+            "faster-whisper. Hãy nhập API key hoặc dùng provider có STT "
+            f"(vd OpenAI, Groq). Chi tiết: {exc}"
+        )
+    return (
+        "Không nghe được: API thiếu STT và bản cục bộ lỗi "
+        f"({exc}). Cài: pip install faster-whisper"
+    )
 
 
 def _local_transcribe(pcm: bytes, *, language: str = "vi") -> str:
@@ -91,6 +130,10 @@ def _local_transcribe(pcm: bytes, *, language: str = "vi") -> str:
     try:
         from faster_whisper import WhisperModel
     except Exception as exc:
+        if paths.is_frozen():
+            raise ProviderError(
+                "Bản .exe không kèm faster-whisper để nhận giọng nói cục bộ"
+            ) from exc
         raise ProviderError(
             "API không có STT và máy chưa cài faster-whisper. "
             "Cài bằng: pip install faster-whisper"

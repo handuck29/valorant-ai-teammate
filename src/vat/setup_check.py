@@ -14,13 +14,16 @@ import sys
 import wave
 from pathlib import Path
 
+from vat import paths
 from vat.audio.devices import (
+    audio_backend_error,
     find_cable_input,
     find_cable_output,
     list_input_devices,
     list_output_devices,
 )
 from vat.config import load_config
+from vat.deps import describe_import_failure
 from vat.providers.openai_compat import OpenAICompatProvider
 
 OK = "[ok]"
@@ -46,16 +49,29 @@ def _probe_api(cfg) -> tuple[bool, str]:
         return False, str(exc)
 
     _line(status.chat, f"Chat ({cfg.api.base_url}): {status.detail}")
-    _line(
-        status.stt,
-        "STT endpoint: " + ("có" if status.stt else "không — sẽ dùng faster-whisper cục bộ"),
-    )
-    _line(
-        status.tts,
-        "TTS endpoint: " + ("có" if status.tts else "không — sẽ dùng edge-tts miễn phí"),
-    )
+    if status.stt:
+        stt_detail = "có"
+    elif paths.is_frozen():
+        stt_detail = (
+            "không — bản .exe không kèm faster-whisper; hãy dùng provider có "
+            "/audio/transcriptions (vd OpenAI, Groq)"
+        )
+    else:
+        stt_detail = "không — sẽ dùng faster-whisper cục bộ (nếu đã cài)"
+    _line(status.stt, "STT endpoint: " + stt_detail)
+    if status.tts:
+        tts_detail = "có"
+    else:
+        tts_detail = "không — sẽ dùng edge-tts miễn phí (bản .exe đã kèm sẵn)"
+    _line(status.tts, "TTS endpoint: " + tts_detail)
     if not status.chat:
         print("   Kiểm tra Base URL + API key (đã lưu chưa?) và mạng.")
+    if paths.is_frozen() and status.chat and not status.stt:
+        print(
+            "   Bản .exe không nghe được nếu provider thiếu STT: hãy dùng provider có "
+            "/audio/transcriptions (vd OpenAI, Groq)."
+        )
+        return False, status.detail
     return status.chat, status.detail
 
 
@@ -64,7 +80,20 @@ def _record_loopback(seconds: float, out_path: Path) -> bool:
         import numpy as np
         import pyaudiowpatch as pyaudio
     except Exception as exc:
-        _line(False, f"Không ghi được loopback: thiếu thư viện ({exc})")
+        _line(
+            False,
+            "Không ghi được loopback: "
+            + describe_import_failure(
+                "PyAudioWPatch (WASAPI loopback)",
+                exc,
+                purpose="thu âm thanh game",
+                install_hint="pip install PyAudioWPatch (chỉ có trên Windows)",
+                frozen_hint=(
+                    "Bản .exe thiếu hoặc không nạp được PyAudioWPatch "
+                    "để thu âm thanh game"
+                ),
+            ),
+        )
         return False
     try:
         pa = pyaudio.PyAudio()
@@ -122,9 +151,22 @@ def _probe_screen(cfg) -> None:
             mod = importlib.import_module(module)
             version = getattr(mod, "__version__", "")
             _line(True, f"{label}: có{(' ' + str(version)) if version else ''}")
-        except Exception:  # noqa: BLE001 - missing optional module
+        except Exception as exc:  # noqa: BLE001 - missing/broken optional module
             if required:
-                _line(False, f"{label}: thiếu — cài: pip install -e \".[vision]\"")
+                _line(
+                    False,
+                    f"{label}: "
+                    + describe_import_failure(
+                        label.split(" ", 1)[0],
+                        exc,
+                        purpose="xử lý ảnh màn hình",
+                        install_hint='pip install -e ".[vision]"',
+                        frozen_hint=(
+                            "Bản .exe thiếu hoặc không nạp được Pillow "
+                            "để xử lý ảnh màn hình"
+                        ),
+                    ),
+                )
             else:
                 _line(True, f"{label}: chưa có (tùy chọn, dùng backend còn lại)")
     if cfg.vision.enabled:
@@ -172,8 +214,14 @@ def main(argv: list[str] | None = None) -> int:
     inputs = list_input_devices()
     outputs = list_output_devices()
     if not inputs and not outputs:
-        _line(False, "Không đọc được thiết bị âm thanh (thiếu sounddevice hoặc không chạy trên Windows).")
-        _line(False, "Cài: pip install sounddevice  — rồi chạy lại trong venv trên PC.")
+        reason = audio_backend_error()
+        if reason:
+            _line(False, f"Không đọc được thiết bị âm thanh: {reason}")
+        elif paths.is_frozen():
+            _line(False, "Không đọc được thiết bị âm thanh — kiểm tra micro/tai nghe hoặc chạy --check-libs.")
+        else:
+            _line(False, "Không đọc được thiết bị âm thanh (thiếu sounddevice hoặc không chạy trên Windows).")
+            _line(False, "Cài: pip install sounddevice  — rồi chạy lại trong venv trên PC.")
         all_ok = False
     else:
         _line(True, f"Thấy {len(inputs)} thiết bị vào, {len(outputs)} thiết bị ra")
@@ -214,9 +262,14 @@ def main(argv: list[str] | None = None) -> int:
 
     print("\n== Kết quả ==")
     if all_ok:
-        print(f"{OK} Mọi thứ sẵn sàng. Chạy: python -m vat")
+        if paths.is_frozen():
+            print(f"{OK} Mọi thứ sẵn sàng. Mở MayValorant.exe để chơi.")
+        else:
+            print(f"{OK} Mọi thứ sẵn sàng. Chạy: python -m vat")
         return 0
     print(f"{FAIL} Còn mục chưa đạt — xem hướng dẫn ở trên.")
+    if paths.is_frozen():
+        print("   Chạy thêm: MayValorant.exe --check-libs (trong cmd) để kiểm tra thư viện đi kèm.")
     return 1
 
 

@@ -16,6 +16,9 @@ from typing import Callable, Mapping
 
 import numpy as np
 
+from vat import paths
+from vat.deps import describe_import_failure
+
 MIN_DIMENSION = 32
 MIN_WIDTH = 320
 MAX_WIDTH = 3840
@@ -166,7 +169,13 @@ def encode_screen_frame(
         from PIL import Image
     except Exception as exc:  # noqa: BLE001 - report as dependency, never crash
         raise CaptureDependencyError(
-            "Thiếu Pillow để xử lý ảnh màn hình. Cài: pip install pillow"
+            describe_import_failure(
+                "Pillow",
+                exc,
+                purpose="xử lý ảnh màn hình",
+                install_hint="pip install pillow",
+                frozen_hint="Bản .exe thiếu hoặc không nạp được Pillow để xử lý ảnh màn hình",
+            )
         ) from exc
 
     try:
@@ -262,8 +271,16 @@ def _grab_dxcam() -> RawFrame:
     global _dxcam_camera
     try:
         import dxcam
-    except ModuleNotFoundError as exc:
-        raise CaptureDependencyError("Thiếu thư viện dxcam.") from exc
+    except ImportError as exc:
+        raise CaptureDependencyError(
+            describe_import_failure(
+                "dxcam",
+                exc,
+                purpose="chụp màn hình DXGI",
+                install_hint='pip install -e ".[vision]"',
+                frozen_hint="Bản .exe thiếu hoặc không nạp được dxcam để chụp màn hình",
+            )
+        ) from exc
     except Exception as exc:  # noqa: BLE001 - DXGI init can fail on headless/VM
         raise CaptureUnavailable(f"DXcam không khởi tạo được: {exc}") from exc
 
@@ -305,8 +322,16 @@ def _grab_mss() -> RawFrame:
     global _mss_session
     try:
         import mss
-    except ModuleNotFoundError as exc:
-        raise CaptureDependencyError("Thiếu thư viện mss.") from exc
+    except ImportError as exc:
+        raise CaptureDependencyError(
+            describe_import_failure(
+                "mss",
+                exc,
+                purpose="chụp màn hình dự phòng",
+                install_hint='pip install -e ".[vision]"',
+                frozen_hint="Bản .exe thiếu hoặc không nạp được mss để chụp màn hình",
+            )
+        ) from exc
     except Exception as exc:  # noqa: BLE001
         raise CaptureUnavailable(f"mss không khởi tạo được: {exc}") from exc
 
@@ -376,7 +401,18 @@ def capture_screen_jpeg(
         )
     detail = "; ".join(f"{name}: {err}" for name, err in errors)
     if errors and all(isinstance(err, CaptureDependencyError) for _, err in errors):
-        raise CaptureDependencyError(f"Thiếu thư viện chụp màn hình ({detail}).")
+        prefix = (
+            "Bản .exe thiếu hoặc không nạp được thành phần chụp màn hình"
+            if paths.is_frozen()
+            else "Thiếu thư viện chụp màn hình"
+        )
+        tail = (
+            " Hãy tải lại MayValorant.exe; nếu vẫn lỗi, chạy "
+            "MayValorant.exe --check-libs trong cmd."
+            if paths.is_frozen()
+            else ""
+        )
+        raise CaptureDependencyError(f"{prefix} ({detail}).{tail}")
     raise CaptureUnavailable(
         "Không chụp được màn hình — cần Windows có desktop và game để Windowed "
         f"Fullscreen/Borderless ({detail})."

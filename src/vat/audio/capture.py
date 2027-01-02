@@ -6,7 +6,7 @@ from typing import Protocol
 
 import numpy as np
 
-from vat.audio.devices import DeviceError, describe_missing
+from vat.audio.devices import DeviceError
 from vat.audio.ring import RingBuffer
 from vat.config import AudioConfig
 
@@ -119,10 +119,23 @@ class LoopbackCapture(_BufferCapture):
         super().__init__(cfg, "loopback")
 
     def start(self) -> None:  # pragma: no cover - needs Windows audio
+        from vat.deps import describe_import_failure
+
         try:
             import pyaudiowpatch as pyaudio
         except Exception as exc:
-            raise DeviceError(describe_missing("PyAudioWPatch (chỉ có trên Windows)")) from exc
+            raise DeviceError(
+                describe_import_failure(
+                    "PyAudioWPatch (WASAPI loopback)",
+                    exc,
+                    purpose="thu âm thanh đồng đội trong game",
+                    install_hint="pip install PyAudioWPatch (chỉ có trên Windows)",
+                    frozen_hint=(
+                        "Bản .exe thiếu hoặc không nạp được PyAudioWPatch "
+                        "để thu âm thanh game"
+                    ),
+                )
+            ) from exc
 
         self._pa = pyaudio.PyAudio()
         try:
@@ -173,10 +186,23 @@ class MicCapture(_BufferCapture):
         super().__init__(cfg, "mic")
 
     def start(self) -> None:  # pragma: no cover - needs audio hardware
+        from vat.deps import describe_import_failure
+
         try:
             import sounddevice as sd
         except Exception as exc:
-            raise DeviceError(describe_missing("sounddevice")) from exc
+            raise DeviceError(
+                describe_import_failure(
+                    "sounddevice (PortAudio)",
+                    exc,
+                    purpose="thu giọng nói từ micro",
+                    install_hint='pip install -e ".[windows]"',
+                    frozen_hint=(
+                        "Bản .exe thiếu hoặc không nạp được sounddevice/PortAudio "
+                        "để thu micro"
+                    ),
+                )
+            ) from exc
 
         device = self.cfg.mic_device or None
         rate = self.cfg.sample_rate

@@ -4,7 +4,26 @@ App Windows nhỏ chạy cạnh Valorant: nghe voice chat của đội, lắng n
 (hoặc tên nhân vật, nickname của bạn), trả lời bằng giọng tiếng Việt phát thẳng qua mic ảo.
 May **luôn tự nhận mình là AI**.
 
-**Mới ở v0.7.0 — một cửa sổ app duy nhất, tự thiết lập**
+**Mới ở v0.7.1 — thôi “liên tục báo thiếu thư viện” khi dùng bản .exe (nhất là quán net)**
+- **Không spam lỗi:** lỗi STT/TTS giống hệt nhau chỉ hiện **một lần** trên dashboard (trước đây
+  một dòng mỗi câu nói/trả lời), và tự xoá ngay khi thành phần đó chạy lại được. Lỗi của
+  nguồn này không xoá nhầm lỗi của nguồn khác.
+- **Bản .exe không còn hướng dẫn `pip install`:** mọi thông báo thiếu/nạp lỗi thư viện
+  (sounddevice, PyAudioWPatch, Pillow, dxcam, mss, edge-tts, ffmpeg, pywebview…) phân biệt
+  **thiếu module** với **thiếu DLL/bị antivirus chặn**, chỉ cách tải lại `MayValorant.exe` và
+  chạy `MayValorant.exe --check-libs` trong `cmd`. Bản chạy mã nguồn vẫn giữ gợi ý cài pip.
+- **Nguyên nhân hay gặp nhất:** API bạn dùng (vd OpenRouter/DeepSeek…) không có endpoint
+  `/audio/transcriptions`, còn bản `.exe` **không kèm `faster-whisper`** nên STT dự phòng lỗi.
+  Cách sửa: dùng provider có STT (OpenAI, Groq…) hoặc chạy từ mã nguồn rồi cài
+  `faster-whisper`. Thông báo mới nói rõ điều này thay vì bảo cài pip.
+- **`MayValorant.exe --check-libs`:** in từng thư viện đi kèm (đã nạp / lỗi / tùy chọn) kèm
+  kết quả `[ok]`/`[x]`; thoát mã 2 nếu có thư viện bắt buộc không nạp được — dán toàn bộ output
+  khi báo lỗi.
+- **Checklist Thiết lập không còn làm phiền:** mục tùy chọn còn thiếu (VB-Cable ở quán net,
+  lối tắt, giọng dự phòng khi chạy mã nguồn) không còn hiện badge/banner “cần xử lý”; chỉ mục
+  bắt buộc, API key hoặc thành phần đi kèm bị lỗi mới được đếm.
+
+**Ở v0.7.0 — một cửa sổ app duy nhất, tự thiết lập**
 - **Cửa sổ ứng dụng gốc (pywebview + WebView2):** không mở trình duyệt, không cần mở
   `localhost`; bấm `MayValorant.exe` là hiện một cửa sổ app duy nhất. Server nội bộ vẫn chỉ
   nghe `127.0.0.1`. Nếu máy thiếu WebView2/pywebview, app tự lùi về trình duyệt để không chết.
@@ -147,6 +166,8 @@ pip install -e ".[windows]"
 Kiểm tra thiết bị trước khi chơi: `python -m vat --check` (hoặc `python scripts/setup_check.py`).
 Kiểm tra riêng: `python -m vat --check-screen` (chụp thử 1 ảnh, không gọi API, không lưu file)
 và `python -m vat --check-ptt` (cửa sổ foreground cho auto-PTT).
+Bản `.exe` kiểm tra thư viện đi kèm không cần config/API: `MayValorant.exe --check-libs`
+(chạy trong `cmd`; thoát mã 2 nếu thiếu thư viện bắt buộc).
 
 Muốn thử không cần âm thanh: `python -m vat --offline` (gõ chữ như đồng đội nói).
 
@@ -175,11 +196,18 @@ Muốn thử không cần âm thanh: `python -m vat --offline` (gõ chữ như �
   hoạch chữ nhiều bước; kiểm tra lại quyền trước mỗi bước, chặn input/không chụp ảnh khi
   VALORANT foreground, dừng khẩn cấp bằng nút hoặc giọng nói, ghi audit; file chỉ đọc/ghi
   trong `workspace/` cạnh app, ảnh màn hình chỉ giữ trong RAM.
-- Nếu API thiếu endpoint STT/TTS: tự chuyển sang bản cục bộ — `faster-whisper` (STT) và `edge-tts` + `ffmpeg` (TTS). Hai thứ này **không cài sẵn** trong `.[windows]`; muốn dùng thì chạy thêm:
+- Nếu API thiếu endpoint STT/TTS: tự chuyển sang bản cục bộ — `faster-whisper` (STT) và
+  `edge-tts` + `ffmpeg` (TTS). **Bản `.exe` đã kèm `edge-tts` + `ffmpeg`** cho TTS dự phòng,
+  nhưng **không kèm `faster-whisper`** (nặng ~200 MB). Vì vậy dùng bản `.exe` thì chọn provider
+  có endpoint STT (`/audio/transcriptions` — vd OpenAI, Groq); thiếu STT May sẽ báo một lần
+  "Không nghe được…" kèm hướng dẫn, không lặp lại mỗi câu và không bảo chạy pip. Bản chạy mã
+  nguồn muốn dùng STT cục bộ thì cài thêm:
   ```powershell
   pip install faster-whisper edge-tts
   ```
-  và cài `ffmpeg` (ví dụ `winget install ffmpeg` hoặc `pip install imageio-ffmpeg`) để giải mã MP3. Không cài thì app vẫn chạy, chỉ là khi API thiếu endpoint STT/TTS thì May không nghe/nói được — dashboard sẽ báo lỗi tiếng Việt chỉ rõ cách cài. `python -m vat --check` cho biết API của bạn có endpoint nào.
+  và cài `ffmpeg` (ví dụ `winget install ffmpeg` hoặc `pip install imageio-ffmpeg`) để giải mã
+  MP3. `python -m vat --check` cho biết API của bạn có endpoint nào; `MayValorant.exe --check-libs`
+  cho biết thư viện đi kèm có nạp được không.
 
 ## Giới hạn & rủi ro — đọc trước khi dùng
 
@@ -281,5 +309,7 @@ Không chạy agent khi đang ở trong trận Valorant nếu không cần — t
 
 Tạo `dist\MayValorant.exe` — một cửa sổ app, không console (đã gồm pywebview/WebView2, Pillow/mss/dxcam
 cho xem màn hình, ffmpeg/edge-tts). File cần một thư mục ghi được (vd `D:\May`); lần đầu chạy app
-tự tạo `config.toml`, `persona.md`, `logs\` cạnh exe. Kiểm tra nhanh: `MayValorant.exe --check-desktop`.
-Bản `.exe` được build tự động trên GitHub Actions khi đẩy tag `v*`.
+tự tạo `config.toml`, `persona.md`, `logs\` cạnh exe. Kiểm tra nhanh:
+`MayValorant.exe --check-desktop`, `MayValorant.exe --check-libs` (thư viện đi kèm) hoặc
+`MayValorant.exe --check` (thiết bị + API). Bản `.exe` được build tự động trên GitHub Actions
+khi đẩy tag `v*`.

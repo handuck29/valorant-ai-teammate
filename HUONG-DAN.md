@@ -7,7 +7,7 @@ chỉ trả lời khi bạn gọi tên, và **luôn tự nhận mình là AI**.
 
 ## 1. Cài trước (5 phút)
 
-May bản v0.7.0 **tự cài** những thứ còn thiếu ở lần chạy đầu: WebView2 Runtime (cửa sổ app)
+May bản v0.7.1 **tự cài** những thứ còn thiếu ở lần chạy đầu: WebView2 Runtime (cửa sổ app)
 và VB-Audio Virtual Cable (mic ảo). Bạn chỉ cần mạng và bấm **Yes** khi Windows hỏi quyền Admin (UAC).
 Nếu muốn cài tay trước (hoặc máy quán net không có quyền Admin):
 
@@ -43,7 +43,8 @@ Nếu muốn cài tay trước (hoặc máy quán net không có quyền Admin):
    không cần mở trình duyệt). Nếu thiếu WebView2 và không cài được, app tự mở bằng trình duyệt mặc định.
 2. Lần chạy đầu, May tự tạo `config.toml` + `persona.md` và tự cài những mục còn thiếu. Mở mục
    **Thiết lập** trong sidebar để xem tiến độ từng mục (WebView2, VB-Cable, micro, giọng đọc,
-   API key, lối tắt); mục nào thiếu có nút cài lại. `GET /api/setup/status` chỉ đọc — chỉ nút bấm
+   API key, lối tắt); mục nào thiếu có nút cài lại. Mục tùy chọn còn thiếu (VB-Cable ở quán net,
+   lối tắt) không còn hiện badge/banner làm phiền. `GET /api/setup/status` chỉ đọc — chỉ nút bấm
    hoặc lần chạy đầu mới gọi `POST /api/setup/install`.
 3. Trong cửa sổ ứng dụng (dashboard), điền:
    - **Base URL**: ví dụ `https://api.openai.com/v1`, `https://api.groq.com/openai/v1`,
@@ -51,6 +52,9 @@ Nếu muốn cài tay trước (hoặc máy quán net không có quyền Admin):
    - **API key**: dán key của bạn
    - **Model chat / STT / TTS**: tên model nhà cung cấp của bạn hỗ trợ
    - **Giọng nói**: nữ `vi-VN-HoaiMyNeural` (mặc định) hoặc nam `vi-VN-NamMinhNeural`
+   > Bản `.exe` không kèm `faster-whisper`: để May **nghe** được, API cần có endpoint STT
+   > (`/audio/transcriptions` — vd OpenAI, Groq). Thiếu STT, May báo "Không nghe được…" **một
+   > lần** kèm gợi ý đổi provider, không lặp lại mỗi câu và không bảo chạy pip.
 4. Bấm **Kiểm tra kết nối** → thấy OK thì bấm **Lưu cấu hình**.
 5. Điền **tên nhân vật** đang chơi (vd `Jett`), **nickname** của bạn, **tên đồng đội**
    (mỗi dòng một tên) để May gọi đúng tên.
@@ -97,6 +101,7 @@ Từ giờ chỉ cần gọi **"ê May …"** trong voice chat.
 | "Không tìm thấy VB-Audio Virtual Cable" | Chưa cài VB-Cable. Vào **Thiết lập** → cài **VB-Audio Virtual Cable** (bấm Yes khi UAC hỏi), hoặc để `Tự động`/`Chỉ tai nghe` vẫn chạy được; muốn nói vào voice chat thì cài VB-Cable |
 | Chế độ tai nghe: đồng đội không nghe May | Đúng thiết kế — quán net không có VB-Cable. May nói vào tai bạn, bạn nhắc lại; hoặc cài VB-Cable (cần admin) |
 | "Chưa có API key" | Nhập key trong dashboard → **Lưu cấu hình** |
+| App báo "thiếu thư viện" / "Không nghe được…" | Chạy `MayValorant.exe --check-libs` trong **cmd** rồi gửi toàn bộ output khi báo lỗi. Bản `.exe` không dùng pip; hay gặp nhất là provider API thiếu STT → dùng provider có `/audio/transcriptions` (OpenAI, Groq…). Lỗi giờ chỉ hiện **1 lần** và tự xoá khi chạy lại được |
 | "Mất CABLE Input — mic hiện không tới đồng đội" | VB-Cable bị treo: tắt May, khởi động lại máy, chạy lại |
 | May không nghe thấy gì | Valorant phải phát ra loa mặc định; kiểm tra **Output Device** trong game |
 | May nghe nhưng không trả lời | Câu nói phải có tên May (hoặc tên nhân vật/nickname của bạn) |
@@ -440,6 +445,7 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\activate
 pip install -e ".[windows,dev]"   # windows đã gồm Pillow, mss, dxcam cho xem màn hình
 python -m vat --check            # kiểm tra thiết bị + API + module xem màn hình/PTT
+python -m vat --check-libs       # kiểm tra thư viện đi kèm (âm thanh, TTS, chụp màn hình)
 python -m vat --check-desktop    # kiểm tra cửa sổ app (pywebview/WebView2) rồi thoát
 python -m vat --check-screen     # chụp thử 1 ảnh màn hình (không gọi API, không lưu file)
 python -m vat --check-ptt        # kiểm tra cửa sổ foreground cho auto-PTT
